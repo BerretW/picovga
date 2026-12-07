@@ -1,0 +1,14 @@
+# CMake and project build outputs
+/build/
+/build-*/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# Local editor and operating system settings
+.vscode/settings.json
+.vscode/c_cpp_properties.json
+.DS_Store
+Thumbs.db

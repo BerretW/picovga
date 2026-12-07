@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.13)
+
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/pico_sdk_import.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/pico_sdk_import.cmake")
+elseif(DEFINED ENV{PICO_SDK_PATH})
+    include("$ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake")
+else()
+    message(FATAL_ERROR "Chybi pico_sdk_import.cmake nebo promenna prostredi PICO_SDK_PATH!")
+endif()
+
+project(pet_vga C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+pico_sdk_init()
+
+add_executable(pet_vga
+    main.c
+)
+
+pico_generate_pio_header(pet_vga ${CMAKE_CURRENT_LIST_DIR}/vga.pio)
+pico_generate_pio_header(pet_vga ${CMAKE_CURRENT_LIST_DIR}/bus_65c02.pio)
+
+# Vypnuti UART i USB stdio (GP0/GP1 jsou datova sbernice)
+pico_enable_stdio_uart(pet_vga 0)
+pico_enable_stdio_usb(pet_vga 0)
+
+target_link_libraries(pet_vga
+    pico_stdlib
+    pico_multicore
+    hardware_pio
+    hardware_dma
+    hardware_clocks
+    hardware_pwm
+    hardware_vreg
+)
+
+pico_add_extra_outputs(pet_vga)
+pico_set_binary_type(pet_vga copy_to_ram)

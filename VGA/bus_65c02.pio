@@ -1,0 +1,39 @@
+.program bus_write
+; PIO1 SM0, clkdiv = 1.0 (252 MHz, ~3.97 ns / takt)
+; GP0..GP7  = D0..D7
+; GP8..GP10 = A0..A2 (8 registru)
+; GP11      = /MEM_R (aktivni v 0)
+; GP12      = /CS    (jmp_pin, aktivni v 0)
+; GP13      = /MEM_W (aktivni v 0)
+
+.wrap_target
+wait_idle:
+    wait 1 gpio 13          ; pockej, az predchozi zapis skonci (/MEM_W == 1)
+    wait 0 gpio 13          ; cekej na sestupnou hranu /MEM_W == 0
+    nop [20]                ; zpozdeni ~84 ns (+ ~8 ns sync = ~92 ns od /MEM_W↓)
+    jmp pin, wait_idle      ; pokud /CS == 1 (cizi adresa), zapis ignoruj
+    in pins, 14             ; nacti GP0..GP13 (D0..D7 + A0..A2 + /R + /CS + /W)
+.wrap
+
+
+.program bus_read
+; PIO0 SM1, clkdiv = 1.0 (252 MHz, ~3.97 ns / takt)
+; in_base = GP8 (A0..A2), out_base = GP0 (D0..D7), jmp_pin = GP12 (/CS)
+; GP11 = /MEM_R (aktivni v 0, s INPUT_SYNC_BYPASS pro minimalni latenci)
+; Registr X drzi horni 27 bitu 32B-zarovnane adresy tabulky read_regs[8].
+; DMA1 cte 32-bit adresu z RX FIFO -> DMA2 cte read_regs[reg] a posila 0x0000FFdd do TX FIFO.
+
+.wrap_target
+wait_read:
+    wait 0 gpio 11          ; cekej na sestupnou hranu /MEM_R == 0
+    jmp pin, wait_high      ; pokud /CS == 1 (cizi cteni), ignoruj
+    in x, 27                ; horni bity adresy read_regs
+    in pins, 3              ; A0..A2 (bity 4..2)
+    in null, 2              ; zarovnani na 4 bajty -> autopush 32-bit adresy pro DMA
+    pull block              ; nacti 0x0000FFdd z TX FIFO od DMA
+    out pins, 8             ; vystav data na GP0..GP7
+    out pindirs, 8          ; prepni GP0..GP7 na vystup (0xFF)
+wait_high:
+    wait 1 gpio 11          ; cekej na konec /MEM_R == 1
+    out pindirs, 8          ; zbytek OSR jsou nuly -> okamzite prepni GP0..GP7 na vstup
+.wrap

@@ -1,0 +1,74 @@
+.program vga_hsync
+; set_base = GP14 (HSYNC), clkdiv = 10.0 @ 252 MHz (25.2 MHz)
+; 656 high + 96 low + 48 high = 800 taktu / radek
+.wrap_target
+    set pins, 1
+    set x, 19
+active_loop:
+    nop [30]
+    jmp x-- active_loop     ; 20 * 32 = 640 taktu
+    nop [13]                ; + 1 + 1 + 14 = 656 taktu
+
+    set pins, 0 [31]        ; 32
+    nop [31]                ; 32
+    nop [31]                ; 32 -> 96 taktu HSYNC pulz
+
+    set pins, 1 [31]        ; 32
+    nop [13]                ; + 14 = 46
+    irq 0                   ; 47. takt -> probudi RGB tesne pred zacatkem radku
+    nop                     ; 48. takt
+.wrap
+
+
+.program vga_vsync
+; PIO1: set_base = GP15 (VSYNC), sleduje HSYNC na GP14 pres GPIO
+; Pred startem ocekava v TX FIFO cislo 479 (480 aktivnich radku)
+    pull block
+    mov isr, osr
+    wait 1 gpio 14
+.wrap_target
+    mov y, isr              ; Y = 479 (480 aktivnich radku)
+    set pins, 1
+active_lines:
+    wait 0 gpio 14
+    wait 1 gpio 14
+    jmp y-- active_lines
+
+    set y, 9                ; Front porch: 10 radku
+fp_loop:
+    wait 0 gpio 14
+    wait 1 gpio 14
+    jmp y-- fp_loop
+
+    set pins, 0             ; VSYNC pulz: 2 radky
+    wait 0 gpio 14
+    wait 1 gpio 14
+    wait 0 gpio 14
+    wait 1 gpio 14
+
+    set pins, 1             ; Back porch: 33 radku
+    set y, 31
+bp_loop:
+    wait 0 gpio 14
+    wait 1 gpio 14
+    jmp y-- bp_loop
+    wait 0 gpio 14
+    wait 1 gpio 14
+.wrap
+
+
+.program vga_rgb
+; out_base = GP26 (R=26, G=27, B=28), clkdiv = 10.0 @ 252 MHz (25.2 MHz)
+; 1 znak (8 px) = 1 word (24 bitu), 1 pixel = 2 takty -> 12.6 MHz (320 px na 640px VGA)
+; Pred startem ocekava v TX FIFO cislo 319 (320 pixelu)
+    pull block
+    mov isr, osr
+    out null, 24            ; vyprazdni OSR po nacteni konstanty 319, aby prvni pixel nacetl DMA data
+.wrap_target
+    mov x, isr              ; X = 319
+    wait 1 irq 0            ; WAIT s polaritou 1 priznak automaticky maze
+pixel_loop:
+    out pins, 3             ; vypis 3 bity (R, G, B)
+    jmp x-- pixel_loop      ; 2 takty na pixel -> 640 taktu @ 25.2 MHz
+    mov pins, null          ; zatemni RGB behem okraju
+.wrap

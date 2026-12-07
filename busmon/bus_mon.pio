@@ -1,0 +1,21 @@
+.program bus_mon_cs
+; Zachytava pouze zapisy na nasi adresu (/CS == 0 && /MEM_W == 0)
+; GP0..GP7  = D0..D7, GP8..GP11 = A0..A3, GP12 = /CS (jmp_pin), GP13 = /MEM_W
+.wrap_target
+wait_idle:
+    wait 1 gpio 13
+    wait 0 gpio 13
+    nop [5]                 ; ~64 ns od /MEM_W↓ (pro 1-4 MHz 65C02)
+    jmp pin, wait_idle      ; pokud /CS == 1, ignoruj
+    in pins, 13             ; nacti GP0..GP12 -> autopush do FIFO
+.wrap
+
+
+.program bus_mon_all
+; Zachytava VSECHNY zapisy na sbernici (/MEM_W == 0), vcetne stavu /CS
+.wrap_target
+    wait 1 gpio 13
+    wait 0 gpio 13
+    nop [5]
+    in pins, 13             ; nacti GP0..GP12 -> autopush do FIFO
+.wrap
