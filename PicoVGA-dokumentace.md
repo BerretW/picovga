@@ -23,8 +23,10 @@ prefixem `$`.
   měřením. Při pozdní odpovědi čtení může vzniknout riziko kolize. Nastavení
   GPIO na 4 mA **není proudová ochrana** proti kolizi. Před dlouhodobým
   provozem je nutné ověřit zapojení a časování na skutečném zařízení.
-- Sprity, bitmapový režim, HDMI a zvuk nejsou ve stávajícím firmwaru
-  implementovány.
+- Firmware podporuje čtyři programovatelné sprity 16 × 16; jejich vykreslení
+  zatěžuje renderovací smyčku a zatím nebylo ověřeno na skutečném hardwaru.
+  Bitmapový režim, HDMI a zvuk nejsou implementovány.
+
 
 ## Hardware a piny
 
@@ -224,6 +226,71 @@ inverze** a nastaví kurzor na `0,0`. Při scrollování se první řádek odstr
 ostatní řádky VRAM i CRAM se přesunou o řádek nahoru a poslední se vyplní
 mezerami v aktuálních barvách bez inverze.
 
+## Sprity
+
+Firmware umí vykreslit čtyři nezávislé sprity. Každý má bitmapu 16 × 16 bodů,
+jednu z osmi barev (0–7) a průhledné pixely. Nulový bit bitmapy
+je průhledný; jednička vykreslí barvu sprite. Souřadnice jsou v rozlišení
+320 × 240 a jeden pixel sprite se na VGA zobrazí jako 2 × 2 fyzické pixely.
+Sprite se kreslí nad textem i nad okrajem obrazovky. Při překrytí má sprite
+s vyšším číslem přednost.
+
+Sprity se ovládají posíláním bajtů do `$CF00`; zapojení ani GPIO se nemění.
+Bajt `$1B` (ESC) zahájí příkaz. Během posílání příkazu jsou všechny následující
+bajty interpretovány jako jeho parametry, ne jako text. Pošlete vždy celý
+příkaz ve správném pořadí.
+
+Nahrání bitmapy a zobrazení sprite:
+
+| Pořadí | Hodnota                      | Význam                                             |
+| -------: | ---------------------------- | --------------------------------------------------- |
+|        1 | `$1B`                      | Začátek příkazu                                 |
+|        2 | `1`                        | Nahrát bitmapu a atributy                          |
+|        3 | `0–3`                     | Číslo sprite                                      |
+|     4–5 | `X_LO`, `X_HI`           | X souřadnice `X_LO + 256 × X_HI`, rozsah 0–319 |
+|        6 | `Y`                        | Y souřadnice, rozsah 0–239                        |
+|        7 | `0–7`                     | Barva                                               |
+|    8–39 | 32 bajtů                    | Bitmapa po řádcích, dva bajty na řádek         |
+|       40 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite                            |
+
+V každém řádku bitmapy je nejlevější bod bit 7 prvního bajtu; následuje bit 6
+až bit 0 a potom bity 7 až 0 druhého bajtu. Odeslání kompletního obrázku
+nepřeruší právě vykreslovaný snímek.
+
+Příkaz pro přesun nebo skrytí již nahraného sprite zachová jeho bitmapu a barvu:
+
+| Pořadí | Hodnota                      | Význam                                        |
+| -------: | ---------------------------- | ---------------------------------------------- |
+|        1 | `$1B`                      | Začátek příkazu                            |
+|        2 | `2`                        | Změnit pozici / viditelnost                   |
+|        3 | `0–3`                     | Číslo sprite                                 |
+|     4–5 | `X_LO`, `X_HI`           | X souřadnice ve stejném formátu jako výše |
+|        6 | `Y`                        | Y souřadnice                                  |
+|        7 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite                       |
+
+Například lze poslat nahrání sprite 0 na pozici `100,60` v bílé barvě takto:
+
+```basic
+10 POKE $CF00,27
+20 POKE $CF00,1
+30 POKE $CF00,0
+40 POKE $CF00,100
+50 POKE $CF00,0
+60 POKE $CF00,60
+70 POKE $CF00,7
+80 POKE $CF00,1:POKE $CF00,128:POKE $CF00,3:POKE $CF00,192
+90 POKE $CF00,7:POKE $CF00,224:POKE $CF00,15:POKE $CF00,240
+100 POKE $CF00,31:POKE $CF00,248:POKE $CF00,63:POKE $CF00,252
+110 POKE $CF00,127:POKE $CF00,254:POKE $CF00,255:POKE $CF00,255
+120 POKE $CF00,255:POKE $CF00,255:POKE $CF00,127:POKE $CF00,254
+130 POKE $CF00,63:POKE $CF00,252:POKE $CF00,31:POKE $CF00,248
+140 POKE $CF00,15:POKE $CF00,240:POKE $CF00,7:POKE $CF00,224
+150 POKE $CF00,3:POKE $CF00,192:POKE $CF00,1:POKE $CF00,128
+160 POKE $CF00,1
+```
+
+Program nahraje jednoduchý diamant. Pro přesun téhož sprite na `120,60` bez
+změny bitmapy a barvy pošlete bajty `27,2,0,120,0,60,1` do `$CF00`.
 ## Řídicí kódy pro zápis do `$CF00`
 
 | Hex | Dec | Funkce |

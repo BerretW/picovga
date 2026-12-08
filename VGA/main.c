@@ -35,6 +35,14 @@
 #define ROWS        25
 #define VRAM_SIZE   (COLS * ROWS)
 #define VGA_LINES   525
+#define SPRITE_COUNT 4
+#define SPRITE_SIZE  16
+#define SPRITE_BYTES (SPRITE_SIZE * SPRITE_SIZE / 8)
+#define SPRITE_X_MASK 0x1FFu
+#define SPRITE_Y_SHIFT 9u
+#define SPRITE_COLOR_SHIFT 17u
+#define SPRITE_ENABLED (1u << 20)
+#define SPRITE_BANK (1u << 21)
 
 #define STATUS_READY  0x80u
 #define STATUS_VBLANK 0x01u
@@ -56,6 +64,20 @@ static volatile uint8_t ctrl_reg  = 0x05;   // Bit0=kurzor, Bit1=inverze, Bit2=a
 static volatile uint16_t vram_ptr = 0;
 static volatile bool vram_sel_color = false; // Bit 7 registru 2: 0=VRAM, 1=CRAM
 static volatile uint32_t frame_cnt = 0;
+static volatile uint32_t sprite_config[SPRITE_COUNT];
+static volatile uint8_t sprite_bitmap[SPRITE_COUNT][2][SPRITE_BYTES];
+
+typedef enum {
+    SPRITE_RX_IDLE,
+    SPRITE_RX_OPCODE,
+    SPRITE_RX_PAYLOAD
+} sprite_rx_state_t;
+
+static sprite_rx_state_t sprite_rx_state = SPRITE_RX_IDLE;
+static uint8_t sprite_rx_opcode;
+static uint8_t sprite_rx_size;
+static uint8_t sprite_rx_offset;
+static uint8_t sprite_rx_data[SPRITE_BYTES + 6];
 
 // Predpripravene odpovedi pro hardwarove DMA cteni z 65C02: 0x0000FFdd
 // Zarovnani na 32 B umoznuje PIO primo skladat 32-bit adresu &read_regs[A0..A2].
@@ -192,7 +214,74 @@ static void set_bg_color(uint8_t bg) {
     read_regs[6] = 0xFF00u | color_reg;
 }
 
+static void sprite_apply_packet(void) {
+    uint32_t config;
+    uint16_t x;
+    uint8_t id = sprite_rx_data[0];
+    uint8_t high_x = sprite_rx_data[2];
+    if (id >= SPRITE_COUNT || high_x > 1u) return;
+    x = (uint16_t)sprite_rx_data[1] | ((uint16_t)high_x << 8);
+    if (x > 319u || sprite_rx_data[3] >= 240u) return;
+
+    if (sprite_rx_opcode == 0x01u) {
+        uint8_t bank;
+        config = sprite_config[id];
+        bank = (uint8_t)(((config & SPRITE_BANK) == 0u) ? 1u : 0u);
+        for (uint8_t i = 0; i < SPRITE_BYTES; i++) {
+            sprite_bitmap[id][bank][i] = sprite_rx_data[5u + i];
+        }
+        config = (uint32_t)x |
+                 ((uint32_t)sprite_rx_data[3] << SPRITE_Y_SHIFT) |
+                 ((uint32_t)(sprite_rx_data[4] & 0x07u) << SPRITE_COLOR_SHIFT) |
+                 (bank ? SPRITE_BANK : 0u);
+        if (sprite_rx_data[5u + SPRITE_BYTES] != 0u) config |= SPRITE_ENABLED;
+        sprite_config[id] = config;
+    } else {
+        config = sprite_config[id];
+        config &= SPRITE_BANK | (0x07u << SPRITE_COLOR_SHIFT);
+        config |= (uint32_t)x | ((uint32_t)sprite_rx_data[3] << SPRITE_Y_SHIFT);
+        if (sprite_rx_data[4] != 0u) config |= SPRITE_ENABLED;
+        sprite_config[id] = config;
+    }
+}
+
+static bool sprite_receive_byte(uint8_t data) {
+    switch (sprite_rx_state) {
+        case SPRITE_RX_IDLE:
+            if (data == 0x1Bu) {
+                sprite_rx_state = SPRITE_RX_OPCODE;
+                return true;
+            }
+            return false;
+        case SPRITE_RX_OPCODE:
+            if (data == 0x01u) {
+                sprite_rx_size = SPRITE_BYTES + 6u;
+            } else if (data == 0x02u) {
+                sprite_rx_size = 5u;
+            } else {
+                sprite_rx_state = SPRITE_RX_IDLE;
+                return true;
+            }
+            sprite_rx_opcode = data;
+            sprite_rx_offset = 0;
+            sprite_rx_state = SPRITE_RX_PAYLOAD;
+            return true;
+        case SPRITE_RX_PAYLOAD:
+            sprite_rx_data[sprite_rx_offset++] = data;
+            if (sprite_rx_offset >= sprite_rx_size) {
+                sprite_apply_packet();
+                sprite_rx_state = SPRITE_RX_IDLE;
+            }
+            return true;
+    }
+
+    sprite_rx_state = SPRITE_RX_IDLE;
+    return true;
+}
+
 static void term_putchar(uint8_t ch) {
+    if (sprite_receive_byte(ch)) return;
+
     switch (ch) {
         case 0x0D: // CR (Enter)
             cur_x = 0;
@@ -315,9 +404,40 @@ static void term_puts(const char *s) {
 // --- CORE 1: VGA generator ---
 static uint32_t linebuf[2][COLS];
 
+static void render_sprites(uint16_t vga_line, uint32_t *buf) {
+    if (vga_line >= 480u) return;
+
+    uint16_t sprite_y = vga_line >> 1;
+    for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
+        uint32_t config = sprite_config[id];
+        if ((config & SPRITE_ENABLED) == 0u) continue;
+
+        uint16_t x = config & SPRITE_X_MASK;
+        uint16_t y = (config >> SPRITE_Y_SHIFT) & 0xFFu;
+        uint16_t row = sprite_y - y;
+        if (sprite_y < y || row >= SPRITE_SIZE) continue;
+
+        uint8_t bank = (config & SPRITE_BANK) != 0u;
+        uint8_t color = (config >> SPRITE_COLOR_SHIFT) & 0x07u;
+        uint16_t pixels = ((uint16_t)sprite_bitmap[id][bank][row * 2u] << 8) |
+                          sprite_bitmap[id][bank][row * 2u + 1u];
+        for (uint8_t bit = 0; bit < SPRITE_SIZE; bit++) {
+            if ((pixels & (0x8000u >> bit)) == 0u) continue;
+
+            uint16_t pixel_x = x + bit;
+            if (pixel_x < 320u) {
+                uint32_t *word = &buf[pixel_x >> 3];
+                uint32_t shift = (pixel_x & 0x07u) * 3u;
+                *word = (*word & ~(0x07u << shift)) | ((uint32_t)color << shift);
+            }
+        }
+    }
+}
+
 static void render_scanline(uint16_t vga_line, uint32_t *buf) {
     if (vga_line >= 480) {
         memset(buf, 0, COLS * sizeof(*buf));
+        render_sprites(vga_line, buf);
         return;
     }
 
@@ -327,6 +447,7 @@ static void render_scanline(uint16_t vga_line, uint32_t *buf) {
         uint32_t bg_half = 0x249u * bg;
         uint32_t bg_word = bg_half | (bg_half << 12);
         for (int i = 0; i < COLS; i++) buf[i] = bg_word;
+        render_sprites(vga_line, buf);
         return;
     }
 
@@ -364,6 +485,8 @@ static void render_scanline(uint16_t vga_line, uint32_t *buf) {
         uint32_t lo = nibble_fg_mask[lo_nib] * fg + nibble_bg_mask[lo_nib] * bg;
         buf[x] = hi | (lo << 12);
     }
+
+    render_sprites(vga_line, buf);
 }
 
 static void core1_vga_main(void) {
@@ -514,6 +637,10 @@ static void core0_bus_loop(void) {
             if (!gpio_get(PIN_RESET)) {
                 if (!in_reset) {
                     in_reset = true;
+                    sprite_rx_state = SPRITE_RX_IDLE;
+                    for (uint8_t i = 0; i < SPRITE_COUNT; i++) {
+                        sprite_config[i] = 0u;
+                    }
                     color_reg = 0x02;
                     ctrl_reg = 0x05;
                     vram_ptr = 0;

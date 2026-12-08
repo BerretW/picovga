@@ -15,13 +15,14 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 - Osm přímých barev, samostatná barva textu a pozadí každé buňky.
 - ASCII znaky, vlastní grafické znaky, vybrané řídicí kódy podobné PETSCII,
   inverze, kurzor a scrollování.
+- Čtyři překryvné sprity 16 × 16 bodů, ovládané přes stávající sběrnici 65C02.
 - Přímý zápis znakové paměti VRAM a barevné paměti CRAM.
 - Osm registrů pro 65C02; příklady předpokládají základní adresu `$CF00`.
 - Stavová RGB LED na desce; aktuální implementace jejího blikání zatím
   vyžaduje ověření na hardwaru.
 
-Znaková sada **není ověřená jako plně kompatibilní s PETSCII**. Sprity,
-bitmapový režim, HDMI a zvuk nejsou zatím implementovány.
+Znaková sada **není ověřená jako plně kompatibilní s PETSCII**. Bitmapový
+režim, HDMI a zvuk nejsou zatím implementovány.
 
 ## Dokumentace
 
