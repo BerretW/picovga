@@ -23,8 +23,8 @@ prefixem `$`.
   měřením. Při pozdní odpovědi čtení může vzniknout riziko kolize. Nastavení
   GPIO na 4 mA **není proudová ochrana** proti kolizi. Před dlouhodobým
   provozem je nutné ověřit zapojení a časování na skutečném zařízení.
-- Firmware podporuje čtyři programovatelné sprity 16 × 16; jejich vykreslení
-  zatěžuje renderovací smyčku a zatím nebylo ověřeno na skutečném hardwaru.
+- Firmware podporuje čtyři programovatelné sprity 16 × 16 v jednobarevném i
+  vícebarevném režimu; jejich funkčnost byla ověřena na skutečném hardwaru.
   Bitmapový režim, HDMI a zvuk nejsou implementovány.
 
 
@@ -228,12 +228,11 @@ mezerami v aktuálních barvách bez inverze.
 
 ## Sprity
 
-Firmware umí vykreslit čtyři nezávislé sprity. Každý má bitmapu 16 × 16 bodů,
-jednu z osmi barev (0–7) a průhledné pixely. Nulový bit bitmapy
-je průhledný; jednička vykreslí barvu sprite. Souřadnice jsou v rozlišení
-320 × 240 a jeden pixel sprite se na VGA zobrazí jako 2 × 2 fyzické pixely.
-Sprite se kreslí nad textem i nad okrajem obrazovky. Při překrytí má sprite
-s vyšším číslem přednost.
+Firmware umí vykreslit čtyři nezávislé sprity 16 × 16. Podporuje původní
+jednobarevný formát i nativní vícebarevný formát s průhledností. Souřadnice
+jsou v rozlišení 320 × 240 a jeden pixel sprite se na VGA zobrazí jako
+2 × 2 fyzické pixely. Sprite se kreslí nad textem i nad okrajem obrazovky.
+Při překrytí má sprite s vyšším číslem přednost.
 
 Sprity se ovládají posíláním bajtů do `$CF00`; zapojení ani GPIO se nemění.
 Bajt `$1B` (ESC) zahájí příkaz. Během posílání příkazu jsou všechny následující
@@ -257,7 +256,25 @@ V každém řádku bitmapy je nejlevější bod bit 7 prvního bajtu; následuje
 až bit 0 a potom bity 7 až 0 druhého bajtu. Odeslání kompletního obrázku
 nepřeruší právě vykreslovaný snímek.
 
-Příkaz pro přesun nebo skrytí již nahraného sprite zachová jeho bitmapu a barvu:
+Vícebarevná bitmapa se nahrává příkazem `$1B,3`:
+
+| Pořadí | Hodnota | Význam |
+|---:|---|---|
+| 1 | `$1B` | Začátek příkazu |
+| 2 | `3` | Nahrát vícebarevnou bitmapu |
+| 3 | `0–3` | Číslo sprite |
+| 4–5 | `X_LO`, `X_HI` | X souřadnice `X_LO + 256 × X_HI` |
+| 6 | `Y` | Y souřadnice |
+| 7–134 | 128 bajtů | 4 bity na pixel, po řádcích |
+| 135 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite |
+
+Každý bajt obsahuje dva pixely: levý v horním nibblu, pravý v dolním. Index
+`0` je průhledný; indexy `1–8` zobrazí osm hardwarových barev v pořadí
+0–7. Indexy `9–15` jsou rezervované a vykreslí se jako průhledné.
+Vícebarevný formát používá 128 bajtů na bitmapu; pro staré programy zůstává
+jednobarevný příkaz `1` beze změny.
+
+Příkaz pro přesun nebo skrytí již nahraného sprite zachová bitmapu i její barvy:
 
 | Pořadí | Hodnota                      | Význam                                        |
 | -------: | ---------------------------- | ---------------------------------------------- |

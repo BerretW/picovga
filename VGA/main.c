@@ -37,12 +37,14 @@
 #define VGA_LINES   525
 #define SPRITE_COUNT 4
 #define SPRITE_SIZE  16
-#define SPRITE_BYTES (SPRITE_SIZE * SPRITE_SIZE / 8)
+#define SPRITE_MONO_BYTES (SPRITE_SIZE * SPRITE_SIZE / 8)
+#define SPRITE_COLOR_BYTES (SPRITE_SIZE * SPRITE_SIZE / 2)
 #define SPRITE_X_MASK 0x1FFu
 #define SPRITE_Y_SHIFT 9u
 #define SPRITE_COLOR_SHIFT 17u
 #define SPRITE_ENABLED (1u << 20)
 #define SPRITE_BANK (1u << 21)
+#define SPRITE_MULTICOLOR (1u << 22)
 
 #define STATUS_READY  0x80u
 #define STATUS_VBLANK 0x01u
@@ -65,7 +67,7 @@ static volatile uint16_t vram_ptr = 0;
 static volatile bool vram_sel_color = false; // Bit 7 registru 2: 0=VRAM, 1=CRAM
 static volatile uint32_t frame_cnt = 0;
 static volatile uint32_t sprite_config[SPRITE_COUNT];
-static volatile uint8_t sprite_bitmap[SPRITE_COUNT][2][SPRITE_BYTES];
+static volatile uint8_t sprite_bitmap[SPRITE_COUNT][2][SPRITE_COLOR_BYTES];
 
 typedef enum {
     SPRITE_RX_IDLE,
@@ -77,7 +79,7 @@ static sprite_rx_state_t sprite_rx_state = SPRITE_RX_IDLE;
 static uint8_t sprite_rx_opcode;
 static uint8_t sprite_rx_size;
 static uint8_t sprite_rx_offset;
-static uint8_t sprite_rx_data[SPRITE_BYTES + 6];
+static uint8_t sprite_rx_data[SPRITE_COLOR_BYTES + 5];
 
 // Predpripravene odpovedi pro hardwarove DMA cteni z 65C02: 0x0000FFdd
 // Zarovnani na 32 B umoznuje PIO primo skladat 32-bit adresu &read_regs[A0..A2].
@@ -219,26 +221,34 @@ static void sprite_apply_packet(void) {
     uint16_t x;
     uint8_t id = sprite_rx_data[0];
     uint8_t high_x = sprite_rx_data[2];
+    uint8_t bank;
     if (id >= SPRITE_COUNT || high_x > 1u) return;
     x = (uint16_t)sprite_rx_data[1] | ((uint16_t)high_x << 8);
     if (x > 319u || sprite_rx_data[3] >= 240u) return;
 
-    if (sprite_rx_opcode == 0x01u) {
-        uint8_t bank;
+    if (sprite_rx_opcode == 0x01u || sprite_rx_opcode == 0x03u) {
+        uint8_t bitmap_offset = (sprite_rx_opcode == 0x01u) ? 5u : 4u;
+        uint8_t bitmap_size = (sprite_rx_opcode == 0x01u) ?
+                              SPRITE_MONO_BYTES : SPRITE_COLOR_BYTES;
         config = sprite_config[id];
         bank = (uint8_t)(((config & SPRITE_BANK) == 0u) ? 1u : 0u);
-        for (uint8_t i = 0; i < SPRITE_BYTES; i++) {
-            sprite_bitmap[id][bank][i] = sprite_rx_data[5u + i];
+        for (uint16_t i = 0; i < bitmap_size; i++) {
+            sprite_bitmap[id][bank][i] = sprite_rx_data[bitmap_offset + i];
         }
         config = (uint32_t)x |
                  ((uint32_t)sprite_rx_data[3] << SPRITE_Y_SHIFT) |
-                 ((uint32_t)(sprite_rx_data[4] & 0x07u) << SPRITE_COLOR_SHIFT) |
                  (bank ? SPRITE_BANK : 0u);
-        if (sprite_rx_data[5u + SPRITE_BYTES] != 0u) config |= SPRITE_ENABLED;
+        if (sprite_rx_opcode == 0x01u) {
+            config |= (uint32_t)(sprite_rx_data[4] & 0x07u) << SPRITE_COLOR_SHIFT;
+            if (sprite_rx_data[5u + SPRITE_MONO_BYTES] != 0u) config |= SPRITE_ENABLED;
+        } else {
+            config |= SPRITE_MULTICOLOR;
+            if (sprite_rx_data[4u + SPRITE_COLOR_BYTES] != 0u) config |= SPRITE_ENABLED;
+        }
         sprite_config[id] = config;
     } else {
         config = sprite_config[id];
-        config &= SPRITE_BANK | (0x07u << SPRITE_COLOR_SHIFT);
+        config &= SPRITE_BANK | SPRITE_MULTICOLOR | (0x07u << SPRITE_COLOR_SHIFT);
         config |= (uint32_t)x | ((uint32_t)sprite_rx_data[3] << SPRITE_Y_SHIFT);
         if (sprite_rx_data[4] != 0u) config |= SPRITE_ENABLED;
         sprite_config[id] = config;
@@ -255,9 +265,11 @@ static bool sprite_receive_byte(uint8_t data) {
             return false;
         case SPRITE_RX_OPCODE:
             if (data == 0x01u) {
-                sprite_rx_size = SPRITE_BYTES + 6u;
+                sprite_rx_size = SPRITE_MONO_BYTES + 6u;
             } else if (data == 0x02u) {
                 sprite_rx_size = 5u;
+            } else if (data == 0x03u) {
+                sprite_rx_size = SPRITE_COLOR_BYTES + 5u;
             } else {
                 sprite_rx_state = SPRITE_RX_IDLE;
                 return true;
@@ -404,6 +416,14 @@ static void term_puts(const char *s) {
 // --- CORE 1: VGA generator ---
 static uint32_t linebuf[2][COLS];
 
+static inline void sprite_draw_pixel(uint32_t *buf, uint16_t x, uint8_t color) {
+    if (x >= 320u) return;
+
+    uint32_t shift = (x & 0x07u) * 3u;
+    uint32_t *word = &buf[x >> 3];
+    *word = (*word & ~(0x07u << shift)) | ((uint32_t)color << shift);
+}
+
 static void render_sprites(uint16_t vga_line, uint32_t *buf) {
     if (vga_line >= 480u) return;
 
@@ -418,17 +438,26 @@ static void render_sprites(uint16_t vga_line, uint32_t *buf) {
         if (sprite_y < y || row >= SPRITE_SIZE) continue;
 
         uint8_t bank = (config & SPRITE_BANK) != 0u;
-        uint8_t color = (config >> SPRITE_COLOR_SHIFT) & 0x07u;
-        uint16_t pixels = ((uint16_t)sprite_bitmap[id][bank][row * 2u] << 8) |
-                          sprite_bitmap[id][bank][row * 2u + 1u];
-        for (uint8_t bit = 0; bit < SPRITE_SIZE; bit++) {
-            if ((pixels & (0x8000u >> bit)) == 0u) continue;
-
-            uint16_t pixel_x = x + bit;
-            if (pixel_x < 320u) {
-                uint32_t *word = &buf[pixel_x >> 3];
-                uint32_t shift = (pixel_x & 0x07u) * 3u;
-                *word = (*word & ~(0x07u << shift)) | ((uint32_t)color << shift);
+        if (config & SPRITE_MULTICOLOR) {
+            for (uint8_t pair = 0; pair < SPRITE_SIZE / 2u; pair++) {
+                uint8_t colors = sprite_bitmap[id][bank][row * (SPRITE_SIZE / 2u) + pair];
+                uint8_t left_color = colors >> 4;
+                uint8_t right_color = colors & 0x0Fu;
+                if (left_color > 0u && left_color <= 8u) {
+                    sprite_draw_pixel(buf, x + pair * 2u, left_color - 1u);
+                }
+                if (right_color > 0u && right_color <= 8u) {
+                    sprite_draw_pixel(buf, x + pair * 2u + 1u, right_color - 1u);
+                }
+            }
+        } else {
+            uint8_t color = (config >> SPRITE_COLOR_SHIFT) & 0x07u;
+            uint16_t pixels = ((uint16_t)sprite_bitmap[id][bank][row * 2u] << 8) |
+                              sprite_bitmap[id][bank][row * 2u + 1u];
+            for (uint8_t bit = 0; bit < SPRITE_SIZE; bit++) {
+                if (pixels & (0x8000u >> bit)) {
+                    sprite_draw_pixel(buf, x + bit, color);
+                }
             }
         }
     }
