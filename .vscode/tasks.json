@@ -1,0 +1,48 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Configure VGA (Ninja)",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "-S",
+                "VGA",
+                "-B",
+                "build-VGA-waveshare_rp2040_zero",
+                "-G",
+                "Ninja",
+                "-DPICO_SDK_PATH=C:\\pico-sdk-2.3.1",
+                "-DPICO_TOOLCHAIN_PATH=C:\\arm-none-eabi\\bin",
+                "-DPICO_BOARD=waveshare_rp2040_zero"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Build VGA (Ninja)",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "build-VGA-waveshare_rp2040_zero"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "dependsOn": "Configure VGA (Ninja)",
+            "dependsOrder": "sequence"
+        }
+    ]
+}

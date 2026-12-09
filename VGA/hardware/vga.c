@@ -1,0 +1,115 @@
+#include "vga.h"
+
+#include "../config/board_config.h"
+#include "../config/video_config.h"
+#include "../core/registers.h"
+#include "../graphics/renderer.h"
+#include "status_led.h"
+
+#include "hardware/dma.h"
+#include "hardware/pio.h"
+
+#include "vga.pio.h"
+
+static uint32_t line_buffers[LINE_BUFFER_COUNT][LINE_BUFFER_WORDS];
+
+static void panic_if_program_failed(int hsync_offset, int vsync_offset,
+                                    int rgb_offset)
+{
+    if (hsync_offset < 0 || vsync_offset < 0 || rgb_offset < 0) {
+        panic("Failed to load VGA PIO programs");
+    }
+}
+
+void vga_core1_main(void)
+{
+    PIO hsync_pio = PIO_VGA_BLOCK;
+    PIO vsync_pio = PIO_BUS_WRITE_BLOCK;
+
+    int hsync_offset =
+        pio_add_program(hsync_pio, &vga_hsync_program);
+    int vsync_offset =
+        pio_add_program(vsync_pio, &vga_vsync_program);
+    int rgb_offset =
+        pio_add_program(hsync_pio, &vga_rgb_program);
+    panic_if_program_failed(hsync_offset, vsync_offset, rgb_offset);
+
+    pio_gpio_init(hsync_pio, PIN_VGA_HSYNC);
+    pio_gpio_init(vsync_pio, PIN_VGA_VSYNC);
+    for (uint pin = PIN_VGA_RED; pin <= PIN_VGA_BLUE; pin++) {
+        pio_gpio_init(hsync_pio, pin);
+    }
+
+    pio_sm_config hsync_config =
+        vga_hsync_program_get_default_config(hsync_offset);
+    sm_config_set_set_pins(&hsync_config, PIN_VGA_HSYNC, 1);
+    sm_config_set_clkdiv(&hsync_config, 10.0f);
+    pio_sm_set_consecutive_pindirs(hsync_pio, SM_VGA_HSYNC,
+                                   PIN_VGA_HSYNC, 1, true);
+    pio_sm_init(hsync_pio, SM_VGA_HSYNC,
+                hsync_offset, &hsync_config);
+
+    pio_sm_config vsync_config =
+        vga_vsync_program_get_default_config(vsync_offset);
+    sm_config_set_set_pins(&vsync_config, PIN_VGA_VSYNC, 1);
+    sm_config_set_clkdiv(&vsync_config, 10.0f);
+    pio_sm_set_consecutive_pindirs(vsync_pio, SM_VGA_VSYNC,
+                                   PIN_VGA_VSYNC, 1, true);
+    pio_sm_init(vsync_pio, SM_VGA_VSYNC,
+                vsync_offset, &vsync_config);
+
+    pio_sm_config rgb_config =
+        vga_rgb_program_get_default_config(rgb_offset);
+    sm_config_set_out_pins(&rgb_config, PIN_VGA_RED, 3);
+    sm_config_set_out_shift(&rgb_config, true, true, 24);
+    sm_config_set_fifo_join(&rgb_config, PIO_FIFO_JOIN_TX);
+    sm_config_set_clkdiv(&rgb_config, 10.0f);
+    pio_sm_set_consecutive_pindirs(hsync_pio, SM_VGA_RGB,
+                                   PIN_VGA_RED, 3, true);
+    pio_sm_init(hsync_pio, SM_VGA_RGB, rgb_offset, &rgb_config);
+
+    pio_sm_put_blocking(vsync_pio, SM_VGA_VSYNC,
+                        VGA_HEIGHT - 1u);
+    pio_sm_put_blocking(hsync_pio, SM_VGA_RGB,
+                        LOGICAL_WIDTH - 1u);
+
+    int dma_channel = dma_claim_unused_channel(true);
+    dma_channel_config dma_config =
+        dma_channel_get_default_config(dma_channel);
+    channel_config_set_transfer_data_size(&dma_config, DMA_SIZE_32);
+    channel_config_set_read_increment(&dma_config, true);
+    channel_config_set_write_increment(&dma_config, false);
+    channel_config_set_dreq(&dma_config,
+                            pio_get_dreq(hsync_pio, SM_VGA_RGB, true));
+    dma_channel_configure(dma_channel, &dma_config,
+                          &hsync_pio->txf[SM_VGA_RGB],
+                          line_buffers[0], TEXT_COLUMNS, false);
+
+    renderer_render_scanline(0, line_buffers[0]);
+    dma_channel_start(dma_channel);
+    pio_sm_set_pins_with_mask(hsync_pio, SM_VGA_HSYNC,
+                              1u << PIN_VGA_HSYNC,
+                              1u << PIN_VGA_HSYNC);
+    pio_sm_set_enabled(vsync_pio, SM_VGA_VSYNC, true);
+    pio_enable_sm_mask_in_sync(hsync_pio,
+                               (1u << SM_VGA_HSYNC) |
+                               (1u << SM_VGA_RGB));
+
+    uint16_t next_line = 1;
+    uint8_t buffer_index = 1;
+
+    while (true) {
+        registers_set_frame_status(next_line);
+        renderer_render_scanline(next_line, line_buffers[buffer_index]);
+        dma_channel_wait_for_finish_blocking(dma_channel);
+        dma_channel_set_read_addr(dma_channel,
+                                   line_buffers[buffer_index], true);
+
+        buffer_index ^= 1;
+        if (++next_line >= VGA_TOTAL_LINES) {
+            next_line = 0;
+            registers_increment_frame_count();
+            status_led_update(registers_get_frame_count());
+        }
+    }
+}

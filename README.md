@@ -119,6 +119,14 @@ prokázány.
 | Cesta | Obsah |
 |---|---|
 | [VGA/](VGA/) | Zdrojový kód VGA firmwaru a znaková sada |
+| [VGA/hardware/](VGA/hardware/) | Inicializace desky, sběrnice, VGA a stavové LED |
+| [VGA/core/](VGA/core/) | Registry, videopaměť, terminál a sprity |
+| [VGA/graphics/](VGA/graphics/) | Sestavení obrazových řádků |
+| [VGA/config/](VGA/config/) | Konfigurace desky a parametrů obrazu |
+| [VGA/boards/](VGA/boards/) | Konkrétní hardwarové profily |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Přehled modulu a toku dat |
+| [docs/HARDWARE_PROFILES.md](docs/HARDWARE_PROFILES.md) | Hardwarové profily a PIO omezení |
+| [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) | Potenciální rizika bez změny firmwaru |
 | [busmon/](busmon/) | Samostatný monitor zápisů 65C02 přes USB |
 | [PicoVGA-dokumentace.md](PicoVGA-dokumentace.md) | Podrobná dokumentace a mapa znaků |
 | [stress-test.bas](stress-test.bas) | BASIC test zápisu a scrollování |

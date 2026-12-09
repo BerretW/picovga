@@ -14,6 +14,19 @@ pico_sdk_init()
 
 add_executable(pet_vga
     main.c
+    hardware/board.c
+    hardware/bus.c
+    hardware/status_led.c
+    hardware/vga.c
+    core/registers.c
+    core/video_memory.c
+    core/terminal.c
+    core/sprites.c
+    graphics/renderer.c
+)
+
+target_include_directories(pet_vga PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
 )
 
 pico_generate_pio_header(pet_vga ${CMAKE_CURRENT_LIST_DIR}/vga.pio)
