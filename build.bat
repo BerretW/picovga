@@ -6,6 +6,7 @@ echo.
 echo Select project to build:
 echo   [1 or B] busmon
 echo   [2 or V] VGA
+echo   [3 or A] ACIA (6551 USB)
 set "PROJECT_CHOICE="
 set /p "PROJECT_CHOICE=Choice (then press Enter): "
 if not defined PROJECT_CHOICE (
@@ -16,7 +17,9 @@ if /i "!PROJECT_CHOICE!"=="1" goto :select_busmon
 if /i "!PROJECT_CHOICE!"=="B" goto :select_busmon
 if /i "!PROJECT_CHOICE!"=="2" goto :select_vga
 if /i "!PROJECT_CHOICE!"=="V" goto :select_vga
-echo Invalid choice. Enter 1, 2, B or V.
+if /i "!PROJECT_CHOICE!"=="3" goto :select_acia
+if /i "!PROJECT_CHOICE!"=="A" goto :select_acia
+echo Invalid choice. Enter 1, 2, 3, B, V or A.
 goto :select_project
 
 :select_busmon
@@ -25,6 +28,10 @@ goto :project_selected
 
 :select_vga
 set "PROJECT_NAME=VGA"
+goto :project_selected
+
+:select_acia
+set "PROJECT_NAME=ACIA"
 
 :project_selected
 set "PICO_SDK_PATH=C:\pico-sdk-2.3.1"

@@ -84,8 +84,8 @@ Spusťte z kořenového adresáře projektu v PowerShellu:
 .\build.bat
 ```
 
-Zvolte `2` nebo `V` pro VGA; `1` nebo `B` sestaví samostatný monitor
-sběrnice. Skript má nastavené místní cesty `C:\pico-sdk-2.3.1` a
+Zvolte `2` nebo `V` pro VGA, `1` nebo `B` pro monitor sběrnice a `3`
+nebo `A` pro USB ACIA. Skript má nastavené místní cesty `C:\pico-sdk-2.3.1` a
 `C:\arm-none-eabi\bin`; pokud používáte jiné, upravte je v
 [build.bat](build.bat). CMake a Ninja musí být v `PATH`.
 
@@ -102,6 +102,70 @@ cmake --build build-VGA-waveshare_rp2040_zero
 
 Výstupem je `build-VGA-waveshare_rp2040_zero\pet_vga.uf2`. Firmware se
 sestavuje s nastavením `copy_to_ram`.
+
+## USB ACIA (6551)
+
+[ACIA/](ACIA/) je třetí, samostatný firmware pro Waveshare RP2040-Zero.
+Po připojení k počítači přes USB se hlásí jako virtuální sériový port
+USB CDC (COM). Přenáší obousměrně surové bajty bez převodu konců řádků;
+nepoužívá piny TX ani RX. Na PC otevřete příslušný port terminálem nebo
+vlastním programem.
+
+Sběrnice používá stejné piny a aktivní úrovně jako VGA: GP0–GP7 D0–D7,
+GP8–GP9 A0–A1, GP11 `/MEM_R`, GP12 `/CS`, GP13 `/MEM_W` a GP29 `/RESET`.
+GP10 (A2) se nepoužívá. Připojte `/CS` k **aktivně nízkému** výběru
+původního R6551; adresní dekodér určuje základní adresu a zrcadlení po
+čtyřech registrech. Původní 6551 musí být od sběrnice odpojen, aby nedošlo
+ke konfliktu výstupů. Použijte stejný převod úrovní jako u VGA, nikoliv přímé
+5V připojení k RP2040. Ověřte také společnou zem a bezpečné napájení při
+současném připojení USB a počítače.
+
+| Offset | Čtení | Zápis |
+|---|---|---|
+| 0 | Přijatý bajt; uvolní přijímací registr | Bajt pro USB |
+| 1 | STATUS; čtení smaže příznak IRQ | Programový reset |
+| 2 | COMMAND | COMMAND |
+| 3 | CONTROL | CONTROL |
+
+STATUS používá bity 7 IRQ, 6 DSR, 5 DCD, 4 TDRE, 3 RDRF a 2 přetečení.
+TDRE znamená místo v odesílacím bufferu; před každým zápisem dat vyčkejte,
+až je nastaven. RDRF znamená, že je dostupný bajt; po jeho přečtení se
+uvolní místo pro další. USB příjem i odesílání mají vlastní buffery po
+256 bajtech, navíc k bufferům USB. Pokud program zapíše při nulovém TDRE
+a buffer je již plný, bajt se zahodí a nastaví se bit přetečení.
+DSR a DCD jsou nulové při otevřeném USB portu s aktivním DTR, jinak jedničkové.
+
+Příklad pro BASIC: `B` nastavte na skutečnou základní adresu původního 6551.
+Po otevření USB portu odešle `A` a čeká na jeden přijatý bajt.
+
+```basic
+10 B=$D000:REM UPRAVIT ADRESU
+20 POKE B+3,$1F:POKE B+2,$0B
+30 IF (PEEK(B+1) AND 16)=0 THEN 30
+40 POKE B,65
+50 IF (PEEK(B+1) AND 8)=0 THEN 50
+60 PRINT PEEK(B)
+```
+
+### Omezení USB ACIA
+
+- Jde o emulaci registrů a přenosu bajtů, nikoli úplnou náhradu R6551.
+  CONTROL a COMMAND lze číst a zapisovat, ale rychlost, délka slova, parita,
+  stop bity, echo ani break nemění USB přenos. Původní krystal 1,8432 MHz
+  není potřebný; nastavení COM portu na PC rychlost přenosu bajtů neurčuje.
+- Bit IRQ indikuje povolený příjem; fyzický výstup IRQ, přerušení vysílače
+  a změny modemových signálů nejsou implementovány. Paritní a rámcové chyby
+  USB bajtů se nehlásí. Programový reset zachovává CONTROL a horní tři bity
+  COMMAND. Hardwarový reset vynuluje COMMAND i CONTROL.
+- Pokud USB port není otevřen, data zůstávají v odesílacím bufferu až do
+  jeho zaplnění. Odpojení během USB přenosu ani reset nezaručuje doručení
+  již předaných bajtů.
+- Časování sběrnice, zpětná čtení a USB přenos **dosud nebyly ověřeny na
+  hardwaru**. Čtecí PIO vychází z VGA, ale ACIA pořizuje další DMA kopií
+  snímek registru; doba odezvy proto není totožná.
+  Stejně jako VGA používá firmware přetaktování na 252 MHz a experimentální
+  obousměrnou sběrnici; bezpečnost a časové rezervy je nutné změřit před
+  použitím.
 
 ## Testování
 
@@ -128,10 +192,11 @@ prokázány.
 | [docs/HARDWARE_PROFILES.md](docs/HARDWARE_PROFILES.md) | Hardwarové profily a PIO omezení |
 | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) | Potenciální rizika bez změny firmwaru |
 | [busmon/](busmon/) | Samostatný monitor zápisů 65C02 přes USB |
+| [ACIA/](ACIA/) | Samostatná emulace registrů 6551 a sériový port přes USB |
 | [PicoVGA-dokumentace.md](PicoVGA-dokumentace.md) | Podrobná dokumentace a mapa znaků |
 | [stress-test.bas](stress-test.bas) | BASIC test zápisu a scrollování |
 | [bas.bas](bas.bas) | Další BASIC test VGA |
-| [build.bat](build.bat) | Interaktivní sestavení VGA nebo monitoru |
+| [build.bat](build.bat) | Interaktivní sestavení VGA, monitoru nebo USB ACIA |
 
 `busmon` je **jiný firmware**, nikoli funkce spuštěná současně s PicoVGA.
 Navíc v něm GP11 znamená A3, zatímco VGA firmware používá GP11 jako

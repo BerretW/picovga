@@ -1,0 +1,38 @@
+; GP0..7 D0..7, GP8..9 A0..1, GP11 /MEM_R, GP12 /CS, GP13 /MEM_W.
+.program acia_write
+.wrap_target
+wait_idle:
+    wait 1 gpio 13
+    wait 0 gpio 13
+    nop [20]
+    jmp pin, wait_idle
+    in pins, 14
+.wrap
+
+; DMA converts the register index to a word from a 16-byte-aligned table.
+.program acia_read
+.wrap_target
+wait_read:
+    wait 0 gpio 11
+    jmp pin, wait_high
+    in x, 28
+    in pins, 2
+    in null, 2
+    pull block
+    out pins, 8
+    out pindirs, 8
+wait_high:
+    wait 1 gpio 11
+    out pindirs, 8
+    mov osr, null           ; discard the tag before any unselected read
+.wrap
+
+; A copy of the exact DMA response is delivered to this separate SM.
+.program acia_read_event
+.wrap_target
+    pull block
+    wait 1 gpio 11
+    out null, 24
+    mov isr, osr
+    push block
+.wrap
