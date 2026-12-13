@@ -29,6 +29,7 @@ režim, HDMI a zvuk nejsou zatím implementovány.
 
 Podrobný popis registrů, řídicích kódů, barev, zapojení, příkladů a kompletní
 mapy grafických znaků je v [dokumentaci PicoVGA](PicoVGA-dokumentace.md).
+Pro tisk je k dispozici [příručka pro vývoj aplikací (PDF)](docs/PicoVGA-aplikacni-prirucka.pdf).
 
 ## Hardware
 
@@ -105,6 +106,14 @@ sestavuje s nastavením `copy_to_ram`.
 
 ## Testování
 
+[bus-test.bas](bus-test.bas) zapisuje testovací vzor do 16 buněk VRAM a CRAM
+(adresy 248–263) pro vizuální kontrolu. Buňky přepisuje; automatické zpětné
+čtení zatím neobsahuje: předchozí varianta s `PEEK` a složenými příkazy
+vyvolala v použitém BASICu syntaktické chyby.
+
+Pro záznam měření při zátěži použijte
+[protokol osciloskopu a multimetru](docs/HARDWARE_STRESS_TEST_FORM.md).
+
 [stress-test.bas](stress-test.bas) provádí 7 000 zápisů do VRAM, 7 000 zápisů
 do CRAM a 120 řádků scrollování; na konci zobrazí sedm barevných srdcí.
 Test byl úspěšně spuštěn na prototypu. Jeho dokončení neověřuje zpětným
@@ -129,6 +138,7 @@ prokázány.
 | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) | Potenciální rizika bez změny firmwaru |
 | [busmon/](busmon/) | Samostatný monitor zápisů 65C02 přes USB |
 | [PicoVGA-dokumentace.md](PicoVGA-dokumentace.md) | Podrobná dokumentace a mapa znaků |
+| [bus-test.bas](bus-test.bas) | BASIC test zápisu a vizuální kontrola VRAM/CRAM |
 | [stress-test.bas](stress-test.bas) | BASIC test zápisu a scrollování |
 | [bas.bas](bas.bas) | Další BASIC test VGA |
 | [build.bat](build.bat) | Interaktivní sestavení VGA nebo monitoru sběrnice |
