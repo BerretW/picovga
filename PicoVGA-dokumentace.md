@@ -16,15 +16,16 @@ prefixem `$`.
   vyzkoušeny na zařízení. Dlouhodobá spolehlivost a maximální rychlost
   přístupů nejsou ověřeny.
 - Čtení registrů je experimentální. Zejména automatický posun při opakovaném
-  čtení `$CF03` není spolehlivě ověřen.
+  čtení `$C0F3` není spolehlivě ověřen.
 - Firmware nastavuje RP2040 na 252 MHz, což je přetaktování nad specifikaci.
   Stabilita není zaručena.
 - Časování a bezpečné přepínání směru datové sběrnice nebyly prokázány
   měřením. Při pozdní odpovědi čtení může vzniknout riziko kolize. Nastavení
   GPIO na 4 mA **není proudová ochrana** proti kolizi. Před dlouhodobým
   provozem je nutné ověřit zapojení a časování na skutečném zařízení.
-- Firmware podporuje čtyři programovatelné sprity 16 × 16 v jednobarevném i
-  vícebarevném režimu; jejich funkčnost byla ověřena na skutečném hardwaru.
+- Firmware podporuje až 16 programovatelných spritů 16 × 16 v jednobarevném i
+  vícebarevném režimu a nahrávatelné znaky. Předchozí čtyřspritová verze
+  byla vyzkoušena na hardwaru; rozšířená verze a její časová rezerva zatím ne.
   Bitmapový režim, HDMI a zvuk nejsou implementovány.
 
 
@@ -61,7 +62,7 @@ vypadalo, že červený a modrý kanál mohou být prohozené.
 VGA signál odpovídá přibližně 640 × 480 při 60 Hz. Znaky používají matici
 8 × 8, roztaženou vodorovně i svisle na 16 × 16 obrazových bodů. Textová
 oblast má 640 × 400 bodů a nad ní a pod ní je 40řádkový barevný okraj.
-Barva okraje odpovídá aktuálnímu pozadí v registru `$CF06`.
+Barva okraje odpovídá aktuálnímu pozadí v registru `$C0F6`.
 
 ### Stavová LED
 
@@ -73,23 +74,23 @@ ještě musí být ověřeny.
 
 ## Adresování
 
-Příklady předpokládají dekódování zařízení na `$CF00`. Firmware používá pouze
+Příklady předpokládají dekódování zařízení na `$C0F0`. Firmware používá pouze
 A0–A2, a proto se jeho osm registrů opakuje každých osm adres všude, kde
 externí dekodér aktivuje `/CS`. Skutečný rozsah zrcadlení tedy závisí na
 dekodéru počítače.
 
 | Adresa | Název | Zápis | Čtení |
 |---|---|---|---|
-| `$CF00` | DATA / STATUS | Znak nebo řídicí kód terminálu | Stav |
-| `$CF01` | ADDR_LO | Dolní bajt adresy VRAM/CRAM | Dolní bajt adresy |
-| `$CF02` | ADDR_HI | Horní bity adresy a výběr paměti | Horní bity adresy a výběr paměti |
-| `$CF03` | MEM_DATA | Data vybrané paměti a posun adresy | Data vybrané paměti; plánovaný posun adresy |
-| `$CF04` | CURSOR_X | Sloupec kurzoru 0–39 | Sloupec kurzoru |
-| `$CF05` | CURSOR_Y | Řádek kurzoru 0–24 | Řádek kurzoru |
-| `$CF06` | COLOR | Aktuální barva textu a pozadí | Aktuální hodnota registru |
-| `$CF07` | CONTROL | Řízení a vymazání obrazovky | Aktuální řídicí hodnota |
+| `$C0F0` | DATA / STATUS | Znak nebo řídicí kód terminálu | Stav |
+| `$C0F1` | ADDR_LO | Dolní bajt adresy VRAM/CRAM | Dolní bajt adresy |
+| `$C0F2` | ADDR_HI | Horní bity adresy a výběr paměti | Horní bity adresy a výběr paměti |
+| `$C0F3` | MEM_DATA | Data vybrané paměti a posun adresy | Data vybrané paměti; plánovaný posun adresy |
+| `$C0F4` | CURSOR_X | Sloupec kurzoru 0–39 | Sloupec kurzoru |
+| `$C0F5` | CURSOR_Y | Řádek kurzoru 0–24 | Řádek kurzoru |
+| `$C0F6` | COLOR | Aktuální barva textu a pozadí | Aktuální hodnota registru |
+| `$C0F7` | CONTROL | Řízení a vymazání obrazovky | Aktuální řídicí hodnota |
 
-### `$CF00`: zápis terminálu a stav
+### `$C0F0`: zápis terminálu a stav
 
 Zápis odešle znak nebo řídicí kód popsaný níže. Zobrazitelný znak se zapíše
 na místo kurzoru s aktuálním atributem a kurzor se posune doprava. Na konci
@@ -108,7 +109,7 @@ Při čtení:
 že je možné bez ztrát zapisovat libovolnou rychlostí. Stav VBLANK se odvozuje
 od právě připravovaného řádku, ne od přesně změřené polohy monitoru.
 
-### `$CF01–$CF03`: obrazová paměť
+### `$C0F1–$C0F3`: obrazová paměť
 
 Pozice buňky se počítá:
 
@@ -119,7 +120,7 @@ Y = 0 až 24
 adresa = 0 až 999
 ```
 
-`$CF01` nastavuje bity 0–7 adresy. V `$CF02`:
+`$C0F1` nastavuje bity 0–7 adresy. V `$C0F2`:
 
 | Bit | Význam |
 |---|---|
@@ -128,18 +129,18 @@ adresa = 0 až 999
 | 7 | 0 = znaková paměť VRAM; 1 = barevná paměť CRAM |
 
 Příklad: pozice `X=0`, `Y=16` má adresu 640 = `$280`:
-`$CF01 = $80`, `$CF02 = $02` pro VRAM nebo `$82` pro CRAM.
+`$C0F1 = $80`, `$C0F2 = $02` pro VRAM nebo `$82` pro CRAM.
 
-Zápis do `$CF03`:
+Zápis do `$C0F3`:
 
-- Ve VRAM zapíše znak **a současně jeho atribut** podle aktuálního `$CF06`
-  a bitu inverze v `$CF07`.
+- Ve VRAM zapíše znak **a současně jeho atribut** podle aktuálního `$C0F6`
+  a bitu inverze v `$C0F7`.
 - V CRAM zapíše přímo celý bajt atributu, bez změny znaku.
 - Posune adresu o jednu buňku; po 999 pokračuje od nuly.
 - Adresy 1000–1023 lze nastavit, ale zápis se ignoruje a další adresa se
   vrátí na 0. Předem připravené čtení pro tyto adresy vrací 0.
 
-Čtení `$CF03` je připravováno pomocí PIO a DMA. Firmware se následně pokouší
+Čtení `$C0F3` je připravováno pomocí PIO a DMA. Firmware se následně pokouší
 adresu posunout, ale rychlá opakovaná čtení mohou vrátit zastaralá data nebo
 ztratit posun. Připravené hodnoty nejsou atomickým snapshotem všech registrů.
 Nespoléhejte zatím na čtení jako na ověřené rychlé rozhraní.
@@ -147,13 +148,13 @@ Nespoléhejte zatím na čtení jako na ověřené rychlé rozhraní.
 Přímý zápis řídicího kódu do VRAM **neprovede** jeho funkci. Při vykreslení
 jsou hodnoty `$00–$1F` a `$80–$9F` v takové buňce prázdné.
 
-### `$CF04–$CF05`: kurzor
+### `$C0F4–$C0F5`: kurzor
 
-Zápis do `$CF04` přijímá hodnoty 0–39, zápis do `$CF05` hodnoty 0–24.
+Zápis do `$C0F4` přijímá hodnoty 0–39, zápis do `$C0F5` hodnoty 0–24.
 Hodnota mimo rozsah se ignoruje. Pozice je vztažená k levému hornímu rohu
 textové oblasti. Změna kurzoru nemění obsah paměti.
 
-### `$CF06`: aktuální barvy
+### `$C0F6`: aktuální barvy
 
 ```text
 bit  7    6 5 4    3    2 1 0
@@ -180,11 +181,11 @@ barvy závisejí na kabeláži. Hodnota `67` (`$43`) znamená podle firmwaru žl
 text na modrém pozadí.
 
 Registr uchovává i ostatní zapsané bity, ale pro tvorbu barevného atributu se
-používají jen bity 0–2 a 4–6. Inverze se řídí bitem 1 registru `$CF07`;
-bit 3 registru `$CF06` ji nezapíná. Změna barvy se vztahuje na nové znaky,
+používají jen bity 0–2 a 4–6. Inverze se řídí bitem 1 registru `$C0F7`;
+bit 3 registru `$C0F6` ji nezapíná. Změna barvy se vztahuje na nové znaky,
 nikoli zpětně na stávající buňky. Zároveň mění barvu horního a dolního okraje.
 
-### `$CF07`: řízení
+### `$C0F7`: řízení
 
 | Bit | Funkce |
 |---|---|
@@ -228,13 +229,13 @@ mezerami v aktuálních barvách bez inverze.
 
 ## Sprity
 
-Firmware umí vykreslit čtyři nezávislé sprity 16 × 16. Podporuje původní
+Firmware má 16 nezávislých spritů 16 × 16, číslovaných 0–15. Podporuje původní
 jednobarevný formát i nativní vícebarevný formát s průhledností. Souřadnice
 jsou v rozlišení 320 × 240 a jeden pixel sprite se na VGA zobrazí jako
 2 × 2 fyzické pixely. Sprite se kreslí nad textem i nad okrajem obrazovky.
 Při překrytí má sprite s vyšším číslem přednost.
 
-Sprity se ovládají posíláním bajtů do `$CF00`; zapojení ani GPIO se nemění.
+Sprity se ovládají posíláním bajtů do `$C0F0`; zapojení ani GPIO se nemění.
 Bajt `$1B` (ESC) zahájí příkaz. Během posílání příkazu jsou všechny následující
 bajty interpretovány jako jeho parametry, ne jako text. Pošlete vždy celý
 příkaz ve správném pořadí.
@@ -245,7 +246,7 @@ Nahrání bitmapy a zobrazení sprite:
 | -------: | ---------------------------- | --------------------------------------------------- |
 |        1 | `$1B`                      | Začátek příkazu                                 |
 |        2 | `1`                        | Nahrát bitmapu a atributy                          |
-|        3 | `0–3`                     | Číslo sprite                                      |
+|        3 | `0–15`                    | Číslo sprite                                      |
 |     4–5 | `X_LO`, `X_HI`           | X souřadnice `X_LO + 256 × X_HI`, rozsah 0–319 |
 |        6 | `Y`                        | Y souřadnice, rozsah 0–239                        |
 |        7 | `0–7`                     | Barva                                               |
@@ -253,8 +254,9 @@ Nahrání bitmapy a zobrazení sprite:
 |       40 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite                            |
 
 V každém řádku bitmapy je nejlevější bod bit 7 prvního bajtu; následuje bit 6
-až bit 0 a potom bity 7 až 0 druhého bajtu. Odeslání kompletního obrázku
-nepřeruší právě vykreslovaný snímek.
+až bit 0 a potom bity 7 až 0 druhého bajtu. Nová bitmapa se zpřístupní po
+přijetí celého příkazu, nikoli synchronně se snímkem. Rychlé opakované
+přepisování může kolidovat s vykreslováním.
 
 Vícebarevná bitmapa se nahrává příkazem `$1B,3`:
 
@@ -262,7 +264,7 @@ Vícebarevná bitmapa se nahrává příkazem `$1B,3`:
 |---:|---|---|
 | 1 | `$1B` | Začátek příkazu |
 | 2 | `3` | Nahrát vícebarevnou bitmapu |
-| 3 | `0–3` | Číslo sprite |
+| 3 | `0–15` | Číslo sprite |
 | 4–5 | `X_LO`, `X_HI` | X souřadnice `X_LO + 256 × X_HI` |
 | 6 | `Y` | Y souřadnice |
 | 7–134 | 128 bajtů | 4 bity na pixel, po řádcích |
@@ -280,7 +282,7 @@ Příkaz pro přesun nebo skrytí již nahraného sprite zachová bitmapu i jej�
 | -------: | ---------------------------- | ---------------------------------------------- |
 |        1 | `$1B`                      | Začátek příkazu                            |
 |        2 | `2`                        | Změnit pozici / viditelnost                   |
-|        3 | `0–3`                     | Číslo sprite                                 |
+|        3 | `0–15`                    | Číslo sprite                                 |
 |     4–5 | `X_LO`, `X_HI`           | X souřadnice ve stejném formátu jako výše |
 |        6 | `Y`                        | Y souřadnice                                  |
 |        7 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite                       |
@@ -288,27 +290,69 @@ Příkaz pro přesun nebo skrytí již nahraného sprite zachová bitmapu i jej�
 Například lze poslat nahrání sprite 0 na pozici `100,60` v bílé barvě takto:
 
 ```basic
-10 POKE $CF00,27
-20 POKE $CF00,1
-30 POKE $CF00,0
-40 POKE $CF00,100
-50 POKE $CF00,0
-60 POKE $CF00,60
-70 POKE $CF00,7
-80 POKE $CF00,1:POKE $CF00,128:POKE $CF00,3:POKE $CF00,192
-90 POKE $CF00,7:POKE $CF00,224:POKE $CF00,15:POKE $CF00,240
-100 POKE $CF00,31:POKE $CF00,248:POKE $CF00,63:POKE $CF00,252
-110 POKE $CF00,127:POKE $CF00,254:POKE $CF00,255:POKE $CF00,255
-120 POKE $CF00,255:POKE $CF00,255:POKE $CF00,127:POKE $CF00,254
-130 POKE $CF00,63:POKE $CF00,252:POKE $CF00,31:POKE $CF00,248
-140 POKE $CF00,15:POKE $CF00,240:POKE $CF00,7:POKE $CF00,224
-150 POKE $CF00,3:POKE $CF00,192:POKE $CF00,1:POKE $CF00,128
-160 POKE $CF00,1
+10 POKE $C0F0,27
+20 POKE $C0F0,1
+30 POKE $C0F0,0
+40 POKE $C0F0,100
+50 POKE $C0F0,0
+60 POKE $C0F0,60
+70 POKE $C0F0,7
+80 POKE $C0F0,1:POKE $C0F0,128:POKE $C0F0,3:POKE $C0F0,192
+90 POKE $C0F0,7:POKE $C0F0,224:POKE $C0F0,15:POKE $C0F0,240
+100 POKE $C0F0,31:POKE $C0F0,248:POKE $C0F0,63:POKE $C0F0,252
+110 POKE $C0F0,127:POKE $C0F0,254:POKE $C0F0,255:POKE $C0F0,255
+120 POKE $C0F0,255:POKE $C0F0,255:POKE $C0F0,127:POKE $C0F0,254
+130 POKE $C0F0,63:POKE $C0F0,252:POKE $C0F0,31:POKE $C0F0,248
+140 POKE $C0F0,15:POKE $C0F0,240:POKE $C0F0,7:POKE $C0F0,224
+150 POKE $C0F0,3:POKE $C0F0,192:POKE $C0F0,1:POKE $C0F0,128
+160 POKE $C0F0,1
 ```
 
 Program nahraje jednoduchý diamant. Pro přesun téhož sprite na `120,60` bez
-změny bitmapy a barvy pošlete bajty `27,2,0,120,0,60,1` do `$CF00`.
-## Řídicí kódy pro zápis do `$CF00`
+změny bitmapy a barvy pošlete bajty `27,2,0,120,0,60,1` do `$C0F0`.
+
+### Nahrávatelné znaky
+
+Každý z 256 kódů lze nahradit vlastní jednobitovou dlaždicí 8 × 8.
+Odešlete do `$C0F0` bajty `27,4,kód,r0,r1,r2,r3,r4,r5,r6,r7`.
+Každý `r` je jeden řádek shora dolů, bit 7 je vlevo. Barvy a inverzi určuje
+atribut příslušné buňky CRAM stejně jako u běžného znaku. Chcete-li zobrazit
+i kódy, které terminál považuje za řídicí, zapište je přímo do VRAM.
+
+Příkaz `27,5,kód` vrátí původní znak; `/RESET` vrátí všechny původní znaky.
+Vymazání obrazovky vlastní znaky nemaže. Nahrání se projeví až po úplném
+příkazu, ale není synchronizované s celým snímkem.
+
+### Měření doby vykreslení
+
+Počet 16 je softwarový limit, nikoli ověřená záruka 60 Hz. Pro měření lze
+v samostatném diagnostickém sestavení nastavit volný GPIO, například:
+
+```bat
+cmake -S VGA -B build-VGA-waveshare_rp2040_zero -DPICOVGA_RENDER_PROFILE_PIN=17
+cmake --build build-VGA-waveshare_rp2040_zero
+```
+
+Použijte stejnou konfiguraci SDK a překladače jako při běžném sestavení.
+Před připojením sondy ověřte, že zvolený pin je na konkrétní desce dostupný
+a elektricky volný. Během přípravy každého řádku je na něm vysoký impuls;
+měřte jeho maximální délku i polohu vůči HSYNC při současné zátěži sběrnice.
+Jmenovitá perioda řádku je asi 31,75 µs, ale samotná délka impulsu pod touto
+hodnotou ještě nezaručuje splnění všech termínů DMA ani správný obraz.
+Diagnostika sama přidává malou režii. Impulsy nejsou ve výchozím sestavení.
+Pro jejich vypnutí nastavte `-DPICOVGA_RENDER_PROFILE_PIN=` a sestavte znovu.
+
+[galaxian-test.bas](galaxian-test.bas) používá základní adresu `$C0F0`
+místo `$C0F0` a zobrazuje jednu vlastní dlaždici a až 16 neprůhledných
+vícebarevných spritů na stejných řádcích. Počet spritů `N` se nastavuje na
+řádku 5; program nejprve skryje dříve nastavené sprity. Začněte s `N=1`
+a zvyšujte jej po jednotlivých pokusech. Je určen pro
+vizuální kontrolu a měření, nikoli jako důkaz rychlosti 65C02 nebo spolehlivosti
+sběrnice. Pokud obraz ztratí stabilitu, test zastavte a zaznamenejte hodnotu
+`N`. Rychlost zápisu z assembleru na 4 MHz musí být ověřena zvlášť;
+`READY` zůstává trvale nastavené a nezajišťuje řízení toku.
+
+## Řídicí kódy pro zápis do `$C0F0`
 
 | Hex | Dec | Funkce |
 |---|---:|---|
@@ -486,25 +530,25 @@ a příkazy `POKE`, `FOR` a `NEXT`. Před zadáním nového programu použijte
 ### Sedm barevných srdcí a text
 
 ```basic
-10 POKE $CF06,0
-20 POKE $CF00,147
+10 POKE $C0F6,0
+20 POKE $C0F0,147
 30 FOR C=1 TO 7
-40 POKE $CF06,C
-50 POKE $CF00,211
+40 POKE $C0F6,C
+50 POKE $C0F0,211
 60 NEXT C
-70 POKE $CF06,67
-80 POKE $CF00,65
-90 POKE $CF00,66
-100 POKE $CF00,67
+70 POKE $C0F6,67
+80 POKE $C0F0,65
+90 POKE $C0F0,66
+100 POKE $C0F0,67
 ```
 
 ### Zápis na konkrétní pozici přes kurzor
 
 ```basic
-10 POKE $CF06,7
-20 POKE $CF04,10
-30 POKE $CF05,5
-40 POKE $CF00,65
+10 POKE $C0F6,7
+20 POKE $C0F4,10
+30 POKE $C0F5,5
+40 POKE $C0F0,65
 ```
 
 Vypíše bílé `A` na souřadnici `10,5`. Pozadí je černé.
@@ -512,14 +556,14 @@ Vypíše bílé `A` na souřadnici `10,5`. Pozadí je černé.
 ### Přímý zápis a změna barvy buňky
 
 ```basic
-10 POKE $CF06,7
-20 POKE $CF01,128
-30 POKE $CF02,2
-40 POKE $CF03,86
-50 POKE $CF03,211
-60 POKE $CF01,129
-70 POKE $CF02,130
-80 POKE $CF03,23
+10 POKE $C0F6,7
+20 POKE $C0F1,128
+30 POKE $C0F2,2
+40 POKE $C0F3,86
+50 POKE $C0F3,211
+60 POKE $C0F1,129
+70 POKE $C0F2,130
+80 POKE $C0F3,23
 ```
 
 Do buněk `0,16` a `1,16` zapíše `V` a srdce. Potom přes CRAM nastaví
@@ -529,12 +573,12 @@ Barva na monitoru může být jiná při prohozeném zapojení RGB.
 ### Test scrollování
 
 ```basic
-10 POKE $CF07,5
-20 POKE $CF06,7
-30 POKE $CF00,147
+10 POKE $C0F7,5
+20 POKE $C0F6,7
+30 POKE $C0F0,147
 40 FOR C=65 TO 94
-50 POKE $CF00,C
-60 POKE $CF00,13
+50 POKE $C0F0,C
+60 POKE $C0F0,13
 70 NEXT C
 ```
 

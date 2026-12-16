@@ -4,6 +4,7 @@
 #include "../core/registers.h"
 #include "../core/sprites.h"
 #include "../core/terminal.h"
+#include "../core/video_memory.h"
 
 #include "hardware/dma.h"
 #include "hardware/pio.h"
@@ -148,6 +149,7 @@ void bus_core0_loop(void)
                 if (!in_reset) {
                     in_reset = true;
                     sprites_reset();
+                    video_memory_reset_glyphs();
                     registers_reset();
                 }
             } else {

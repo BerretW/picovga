@@ -11,6 +11,20 @@
 
 #include "vga.pio.h"
 
+#ifdef PICOVGA_RENDER_PROFILE_PIN
+_Static_assert(PICOVGA_RENDER_PROFILE_PIN >= 0 &&
+               PICOVGA_RENDER_PROFILE_PIN <= 29 &&
+               (PICOVGA_RENDER_PROFILE_PIN < PIN_D0 ||
+                PICOVGA_RENDER_PROFILE_PIN > PIN_MEM_W) &&
+               PICOVGA_RENDER_PROFILE_PIN != PIN_VGA_HSYNC &&
+               PICOVGA_RENDER_PROFILE_PIN != PIN_VGA_VSYNC &&
+               PICOVGA_RENDER_PROFILE_PIN != PIN_STATUS_LED &&
+               (PICOVGA_RENDER_PROFILE_PIN < PIN_VGA_RED ||
+                PICOVGA_RENDER_PROFILE_PIN > PIN_VGA_BLUE) &&
+               PICOVGA_RENDER_PROFILE_PIN != PIN_RESET,
+               "Profiling GPIO is outside the valid range or already used");
+#endif
+
 static uint32_t line_buffers[LINE_BUFFER_COUNT][LINE_BUFFER_WORDS];
 
 static void panic_if_program_failed(int hsync_offset, int vsync_offset,
@@ -23,6 +37,11 @@ static void panic_if_program_failed(int hsync_offset, int vsync_offset,
 
 void vga_core1_main(void)
 {
+#ifdef PICOVGA_RENDER_PROFILE_PIN
+    gpio_init(PICOVGA_RENDER_PROFILE_PIN);
+    gpio_put(PICOVGA_RENDER_PROFILE_PIN, false);
+    gpio_set_dir(PICOVGA_RENDER_PROFILE_PIN, GPIO_OUT);
+#endif
     PIO hsync_pio = PIO_VGA_BLOCK;
     PIO vsync_pio = PIO_BUS_WRITE_BLOCK;
 
@@ -100,7 +119,13 @@ void vga_core1_main(void)
 
     while (true) {
         registers_set_frame_status(next_line);
+#ifdef PICOVGA_RENDER_PROFILE_PIN
+        gpio_put(PICOVGA_RENDER_PROFILE_PIN, true);
+#endif
         renderer_render_scanline(next_line, line_buffers[buffer_index]);
+#ifdef PICOVGA_RENDER_PROFILE_PIN
+        gpio_put(PICOVGA_RENDER_PROFILE_PIN, false);
+#endif
         dma_channel_wait_for_finish_blocking(dma_channel);
         dma_channel_set_read_addr(dma_channel,
                                    line_buffers[buffer_index], true);

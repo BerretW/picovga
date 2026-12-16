@@ -40,7 +40,7 @@ void terminal_scroll(void)
 
 void terminal_putchar(uint8_t character)
 {
-    if (sprites_receive_byte(character)) return;
+    if (graphics_receive_byte(character)) return;
 
     uint8_t cursor_x = registers_get_cursor_x();
     uint8_t cursor_y = registers_get_cursor_y();

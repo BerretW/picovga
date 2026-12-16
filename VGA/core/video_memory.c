@@ -3,6 +3,7 @@
 #include <string.h>
 
 static VideoMemory video_memory;
+static GlyphMemory glyph_memory;
 
 void video_memory_clear(uint8_t attribute)
 {
@@ -57,4 +58,30 @@ uint8_t *video_memory_attribute_row(uint8_t row)
 VideoMemory *video_memory_get(void)
 {
     return &video_memory;
+}
+
+void video_memory_define_glyph(uint8_t character, const uint8_t *rows)
+{
+    uint8_t bank = (glyph_memory.selection[character] ^ 1u) & 1u;
+    for (uint8_t row = 0; row < GLYPH_HEIGHT; row++) {
+        glyph_memory.bitmap[character][bank][row] = rows[row];
+    }
+    glyph_memory.selection[character] = 0x80u | bank;
+}
+
+void video_memory_restore_glyph(uint8_t character)
+{
+    glyph_memory.selection[character] = 0u;
+}
+
+void video_memory_reset_glyphs(void)
+{
+    for (uint16_t character = 0; character < 256u; character++) {
+        glyph_memory.selection[character] = 0u;
+    }
+}
+
+const GlyphMemory *video_memory_glyphs(void)
+{
+    return &glyph_memory;
 }

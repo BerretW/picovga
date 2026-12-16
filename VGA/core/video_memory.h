@@ -10,6 +10,11 @@ typedef struct {
     uint8_t attribute[CRAM_SIZE];
 } VideoMemory;
 
+typedef struct {
+    volatile uint8_t bitmap[256][2][GLYPH_HEIGHT];
+    volatile uint8_t selection[256];
+} GlyphMemory;
+
 /** Clear character and color memory. Core 0 owns writes. */
 void video_memory_clear(uint8_t attribute);
 void video_memory_scroll(uint8_t attribute);
@@ -20,5 +25,9 @@ void video_memory_set_attribute(uint16_t address, uint8_t attribute);
 uint8_t *video_memory_character_row(uint8_t row);
 uint8_t *video_memory_attribute_row(uint8_t row);
 VideoMemory *video_memory_get(void);
+void video_memory_define_glyph(uint8_t character, const uint8_t *rows);
+void video_memory_restore_glyph(uint8_t character);
+void video_memory_reset_glyphs(void);
+const GlyphMemory *video_memory_glyphs(void);
 
 #endif

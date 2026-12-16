@@ -15,8 +15,8 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 - Osm přímých barev, samostatná barva textu a pozadí každé buňky.
 - ASCII znaky, vlastní grafické znaky, vybrané řídicí kódy podobné PETSCII,
   inverze, kurzor a scrollování.
-- Čtyři překryvné sprity 16 × 16 bodů, jednobarevné i vícebarevné, ovládané
-  přes stávající sběrnici 65C02.
+- Až 16 překryvných spritů 16 × 16 bodů, jednobarevných i vícebarevných,
+  a nahrávatelné znakové dlaždice 8 × 8 přes stávající sběrnici 65C02.
 - Přímý zápis znakové paměti VRAM a barevné paměti CRAM.
 - Osm registrů pro 65C02; příklady předpokládají základní adresu `$CF00`.
 - Stavová RGB LED na desce; aktuální implementace jejího blikání zatím
@@ -123,6 +123,25 @@ Na prototypu proběhly také vizuální a zátěžové testy v assembleru. Přes
 rychlost, dlouhodobá spolehlivost a čtení při zátěži zatím nejsou
 prokázány.
 
+[galaxian-test.bas](galaxian-test.bas) je vizuální zátěžový test
+nahrávatelného znaku a až 16 vícebarevných spritů na stejných řádcích. Počet
+se nastavuje na řádku 5; začíná jedním spritem. Používá
+základní adresu `$C0F0`, na rozdíl od ostatních příkladů s adresou `$CF00`. Nové
+funkce a časová rezerva dosud nebyly ověřeny na skutečné desce; test není
+hra ani automatické ověření zápisů. Postup měření je v
+[dokumentaci](PicoVGA-dokumentace.md#měření-doby-vykreslení).
+
+Regresní test rendereru a příkazů lze spustit v příkazovém řádku
+s inicializovaným prostředím Visual Studio C++ Build Tools:
+
+```bat
+cd build-VGA-waveshare_rp2040_zero
+cl /nologo /std:c11 /W4 /WX /Fe:graphics_test.exe ..\VGA\tests\graphics_test.c ..\VGA\core\sprites.c ..\VGA\core\video_memory.c ..\VGA\graphics\renderer.c
+graphics_test.exe
+```
+
+Jde o hostitelský test; neověřuje VGA, PIO, DMA ani časování sběrnice.
+
 ## Struktura projektu
 
 | Cesta | Obsah |
@@ -157,6 +176,8 @@ desku přepojte.
 - Maximální bezpečná rychlost sběrnice a rezerva mezi změnou směru převodníku
   a uvolněním datových pinů dosud nebyly změřeny. Nastavení 4 mA na GPIO není
   proudová ochrana proti konfliktu.
+- 16 současných spritů, zvláště na stejném řádku, zatím nemá změřenou
+  časovou rezervu; počet spritů proto není zárukou plynulých 60 Hz.
 - Barevný výstup je přímo omezen na osm barev; skutečné pořadí barev závisí
   na zapojení.
 

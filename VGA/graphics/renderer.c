@@ -22,14 +22,19 @@ static const uint32_t nibble_bg_mask[16] = {
     0x240u, 0x040u, 0x200u, 0x000u
 };
 
-static inline void sprite_draw_pixel(uint32_t *buffer, uint16_t x,
-                                     uint8_t color)
+static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
+                                    uint32_t mask, uint32_t pixels)
 {
     if (x >= LOGICAL_WIDTH) return;
     uint32_t shift = (x & 0x07u) * 3u;
     uint32_t *word = &buffer[x >> 3];
-    *word = (*word & ~(0x07u << shift)) |
-            ((uint32_t)color << shift);
+    uint32_t first_mask = (mask << shift) & 0xFFFFFFu;
+    *word = (*word & ~first_mask) | ((pixels << shift) & first_mask);
+    if (shift != 0u && x + 8u < LOGICAL_WIDTH) {
+        uint32_t second_mask = mask >> (24u - shift);
+        word[1] = (word[1] & ~second_mask) |
+                  ((pixels >> (24u - shift)) & second_mask);
+    }
 }
 
 static void render_sprites(uint16_t vga_line, uint32_t *buffer)
@@ -37,8 +42,9 @@ static void render_sprites(uint16_t vga_line, uint32_t *buffer)
     if (vga_line >= VGA_HEIGHT) return;
 
     uint16_t sprite_y = vga_line >> 1;
+    const volatile uint32_t *configs = sprites_get_configs();
     for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
-        uint32_t config = sprites_get_config(id);
+        uint32_t config = configs[id];
         if ((config & SPRITE_ENABLED) == 0u) continue;
 
         uint16_t x = config & SPRITE_X_MASK;
@@ -47,34 +53,12 @@ static void render_sprites(uint16_t vga_line, uint32_t *buffer)
         if (sprite_y < y || row >= SPRITE_SIZE) continue;
 
         uint8_t bank = (config & SPRITE_BANK) != 0u;
-        if (config & SPRITE_MULTICOLOR) {
-            for (uint8_t pair = 0; pair < SPRITE_SIZE / 2u; pair++) {
-                uint16_t offset =
-                    (uint16_t)row * (SPRITE_SIZE / 2u) + pair;
-                uint8_t colors = sprites_get_bitmap_byte(id, bank, offset);
-                uint8_t left_color = colors >> 4;
-                uint8_t right_color = colors & 0x0Fu;
-                if (left_color > 0u && left_color <= 8u) {
-                    sprite_draw_pixel(buffer, x + pair * 2u,
-                                      left_color - 1u);
-                }
-                if (right_color > 0u && right_color <= 8u) {
-                    sprite_draw_pixel(buffer, x + pair * 2u + 1u,
-                                      right_color - 1u);
-                }
-            }
-        } else {
-            uint8_t color = (config >> SPRITE_COLOR_SHIFT) & 0x07u;
-            uint16_t pixels =
-                ((uint16_t)sprites_get_bitmap_byte(
-                    id, bank, (uint16_t)row * 2u) << 8) |
-                sprites_get_bitmap_byte(id, bank,
-                                        (uint16_t)row * 2u + 1u);
-            for (uint8_t bit = 0; bit < SPRITE_SIZE; bit++) {
-                if (pixels & (0x8000u >> bit)) {
-                    sprite_draw_pixel(buffer, x + bit, color);
-                }
-            }
+        const volatile SpriteSpan *spans =
+            sprites_get_row(id, bank, (uint8_t)row);
+        for (uint8_t half = 0; half < 2u; half++) {
+            uint32_t mask = spans[half].mask;
+            uint32_t pixels = spans[half].pixels;
+            sprite_draw_eight(buffer, x + half * 8u, mask, pixels);
         }
     }
 }
@@ -102,7 +86,7 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
     }
 
     uint16_t text_line = vga_line - VGA_ACTIVE_TOP_BORDER;
-    uint8_t row = text_line >> 4;
+    uint8_t row = (uint8_t)(text_line >> 4);
     uint8_t glyph_y = (text_line >> 1) & 0x07u;
 
     uint32_t frame_count = registers_get_frame_count();
@@ -113,13 +97,17 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
     uint8_t cursor_x = registers_get_cursor_x();
     uint8_t *character_row = video_memory_character_row(row);
     uint8_t *attribute_row = video_memory_attribute_row(row);
+    const GlyphMemory *glyphs = video_memory_glyphs();
 
     for (uint8_t x = 0; x < TEXT_COLUMNS; x++) {
         uint8_t character = character_row[x];
         uint8_t attribute = attribute_row[x];
         uint8_t bits;
 
-        if (character >= 0xA0u) {
+        uint8_t selection = glyphs->selection[character];
+        if (selection & 0x80u) {
+            bits = glyphs->bitmap[character][selection & 1u][glyph_y];
+        } else if (character >= 0xA0u) {
             bits = font8x8_petscii[character - 0xA0u][glyph_y];
         } else if (character >= 0x20u && character <= 0x7Fu) {
             bits = font8x8[character - 0x20u][glyph_y];
