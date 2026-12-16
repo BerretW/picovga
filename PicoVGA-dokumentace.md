@@ -23,10 +23,11 @@ prefixem `$`.
   měřením. Při pozdní odpovědi čtení může vzniknout riziko kolize. Nastavení
   GPIO na 4 mA **není proudová ochrana** proti kolizi. Před dlouhodobým
   provozem je nutné ověřit zapojení a časování na skutečném zařízení.
-- Firmware podporuje až 16 programovatelných spritů 16 × 16 v jednobarevném i
-  vícebarevném režimu a nahrávatelné znaky. Předchozí čtyřspritová verze
-  byla vyzkoušena na hardwaru; rozšířená verze a její časová rezerva zatím ne.
-  Bitmapový režim, HDMI a zvuk nejsou implementovány.
+- Firmware podporuje 16 programovatelných spritů 16 × 16 v jednobarevném i
+  vícebarevném režimu a nahrávatelné znaky. Při vizuálním testu na prototypu
+  uživatel potvrdil zobrazení vlastní dlaždice a 16 čtvercových spritů.
+  Tento test nedokazuje časovou rezervu, dlouhodobou stabilitu ani maximální
+  rychlost sběrnice. Bitmapový režim, HDMI a zvuk nejsou implementovány.
 
 
 ## Hardware a piny
@@ -64,6 +65,27 @@ VGA signál odpovídá přibližně 640 × 480 při 60 Hz. Znaky používají ma
 oblast má 640 × 400 bodů a nad ní a pod ní je 40řádkový barevný okraj.
 Barva okraje odpovídá aktuálnímu pozadí v registru `$C0F6`.
 
+Logický obraz pro sprity má 320 × 240 bodů. Textová a dlaždicová oblast
+zabírá `X=0–319`, `Y=20–219`; každý znak tvoří 8 × 8 logických bodů.
+Souřadnice sprite jsou vztažené k levému hornímu rohu celého logického
+obrazu, nikoli k hornímu okraji textu.
+
+### Generování obrazu
+
+Core 0 zpracovává zápisy ze sběrnice; core 1 připravuje obraz po řádcích
+do dvou střídavých bufferů. Výstup řádku zajišťují PIO a DMA. Při
+nastaveném systémovém taktu 252 MHz vycházejí návrhové hodnoty:
+
+| Parametr | Hodnota |
+|---|---:|
+| Takt VGA PIO | 25,2 MHz |
+| Řádek | 800 taktů, přibližně 31,75 µs |
+| Snímek | 525 řádků, přibližně 16,67 ms |
+| Obnovovací frekvence | přibližně 60 Hz |
+
+Nejde o naměřenou rezervu procesoru. Při přetížení rendereru nebo problému
+se sběrnicí nemusí obraz zůstat správný ani synchronizovaný.
+
 ### Stavová LED
 
 Aktuální zdrojový kód nastavuje LED na GP16 tak, aby přibližně každých
@@ -81,7 +103,7 @@ dekodéru počítače.
 
 | Adresa | Název | Zápis | Čtení |
 |---|---|---|---|
-| `$C0F0` | DATA / STATUS | Znak nebo řídicí kód terminálu | Stav |
+| `$C0F0` | DATA / STATUS | Terminál nebo bajt grafického příkazu | Stav |
 | `$C0F1` | ADDR_LO | Dolní bajt adresy VRAM/CRAM | Dolní bajt adresy |
 | `$C0F2` | ADDR_HI | Horní bity adresy a výběr paměti | Horní bity adresy a výběr paměti |
 | `$C0F3` | MEM_DATA | Data vybrané paměti a posun adresy | Data vybrané paměti; plánovaný posun adresy |
@@ -92,10 +114,11 @@ dekodéru počítače.
 
 ### `$C0F0`: zápis terminálu a stav
 
-Zápis odešle znak nebo řídicí kód popsaný níže. Zobrazitelný znak se zapíše
-na místo kurzoru s aktuálním atributem a kurzor se posune doprava. Na konci
-řádku přejde na začátek dalšího; při překročení spodního okraje se obraz
-posune nahoru.
+Zápis odešle znak, řídicí kód nebo bajt grafického příkazu popsaného níže.
+Není-li právě přijímán grafický příkaz, zobrazitelný znak se zapíše na místo
+kurzoru s aktuálním atributem a kurzor se posune doprava. Na konci řádku
+přejde na začátek dalšího; při překročení spodního okraje se obraz posune
+nahoru.
 
 Při čtení:
 
@@ -146,7 +169,9 @@ ztratit posun. Připravené hodnoty nejsou atomickým snapshotem všech registr�
 Nespoléhejte zatím na čtení jako na ověřené rychlé rozhraní.
 
 Přímý zápis řídicího kódu do VRAM **neprovede** jeho funkci. Při vykreslení
-jsou hodnoty `$00–$1F` a `$80–$9F` v takové buňce prázdné.
+mají hodnoty `$00–$1F` a `$80–$9F` bez vlastní definice bitmapu samých nul;
+po nahrání vlastní dlaždice se vykreslí její bitmapa. Atribut nebo kurzor
+může buňku invertovat.
 
 ### `$C0F4–$C0F5`: kurzor
 
@@ -165,7 +190,7 @@ bit  7    6 5 4    3    2 1 0
 hodnota = barva_textu + 16 × barva_pozadí
 ```
 
-| Číslo | Bity RGB | Zamýšlená barva |
+| Číslo | Bity 2–0 (BGR) | Zamýšlená barva |
 |---:|:---:|---|
 | 0 | 000 | černá |
 | 1 | 001 | červená |
@@ -205,8 +230,10 @@ dočasně invertuje buňku na pozici kurzoru při vykreslování.
 ### Reset
 
 Po zapnutí firmware vymaže obrazovku a vypíše úvodní text. Při detekci
-aktivního `/RESET` nastaví barvu `$02`, řízení `$05`, adresu paměti 0 a VRAM,
-vymaže obrazovku a nastaví kurzor na `0,0`. Detekce resetu se provádí
+aktivního `/RESET` nastaví barvu `$02`, řízení `$05`, adresu paměti 0 a výběr
+VRAM, vymaže obrazovku a nastaví kurzor na `0,0`. Také skryje všechny sprity,
+ukončí rozpracovaný grafický příkaz a obnoví původní znakovou sadu. Po resetu
+sprity před dalším použitím znovu nahrajte. Detekce resetu se provádí
 v programové smyčce; není garantována jako okamžitá při trvalé zátěži zápisy.
 
 ## VRAM a CRAM
@@ -234,11 +261,22 @@ jednobarevný formát i nativní vícebarevný formát s průhledností. Souřad
 jsou v rozlišení 320 × 240 a jeden pixel sprite se na VGA zobrazí jako
 2 × 2 fyzické pixely. Sprite se kreslí nad textem i nad okrajem obrazovky.
 Při překrytí má sprite s vyšším číslem přednost.
+Povolené souřadnice označují levý horní roh. Část sprite mimo pravý nebo
+dolní okraj je oříznuta; záporné souřadnice nejsou podporovány.
 
 Sprity se ovládají posíláním bajtů do `$C0F0`; zapojení ani GPIO se nemění.
 Bajt `$1B` (ESC) zahájí příkaz. Během posílání příkazu jsou všechny následující
 bajty interpretovány jako jeho parametry, ne jako text. Pošlete vždy celý
-příkaz ve správném pořadí.
+příkaz ve správném pořadí. Příjem nemá časový limit ani potvrzení; při
+neúplném příkazu zůstanou další bajty `$C0F0` jeho parametry. Samotné
+vymazání obrazovky příjem neukončí. Pro obnovení lze použít `/RESET`.
+Neznámý opcode se spolu s úvodním ESC spotřebuje a přijímač se vrátí do
+klidového stavu.
+
+Příkaz sprite s číslem mimo `0–15`, `X_HI` větším než 1, souřadnicí `X`
+mimo `0–319` nebo `Y` mimo `0–239` se po přijetí celého paketu ignoruje bez
+chybového hlášení, a to i při požadavku na skrytí. Barva jednobarevného sprite
+používá pouze dolní tři bity zadané hodnoty.
 
 Nahrání bitmapy a zobrazení sprite:
 
@@ -321,7 +359,17 @@ i kódy, které terminál považuje za řídicí, zapište je přímo do VRAM.
 
 Příkaz `27,5,kód` vrátí původní znak; `/RESET` vrátí všechny původní znaky.
 Vymazání obrazovky vlastní znaky nemaže. Nahrání se projeví až po úplném
-příkazu, ale není synchronizované s celým snímkem.
+příkazu, ale není synchronizované s celým snímkem; rychlé opakované změny
+mohou kolidovat s vykreslováním. Změna definice ovlivní všechny buňky
+s daným kódem.
+
+Například řádky 20–50 v [galaxian-test.bas](galaxian-test.bas) nahrají
+vlastní znak s kódem 1 a zapíší jej do buňky `X=20`, `Y=12` přes VRAM.
+Zápis znaku přes terminál by kód 1 místo zobrazení ignoroval.
+
+Nejde o samostatný hardwarový tile engine: pozadí tvoří jedna mřížka
+40 × 25 buněk, každá se dvěma barvami. Plynulý pixelový posun pozadí,
+další vrstvy ani detekce kolizí nejsou implementovány.
 
 ### Měření doby vykreslení
 
@@ -335,15 +383,16 @@ cmake --build build-VGA-waveshare_rp2040_zero
 
 Použijte stejnou konfiguraci SDK a překladače jako při běžném sestavení.
 Před připojením sondy ověřte, že zvolený pin je na konkrétní desce dostupný
-a elektricky volný. Během přípravy každého řádku je na něm vysoký impuls;
-měřte jeho maximální délku i polohu vůči HSYNC při současné zátěži sběrnice.
+a elektricky volný. Ve smyčce generátoru je během volání rendereru na pinu
+vysoký impuls; počáteční příprava řádku 0 před spuštěním smyčky se neměří.
+Měřte jeho maximální délku i polohu vůči HSYNC při současné zátěži sběrnice.
 Jmenovitá perioda řádku je asi 31,75 µs, ale samotná délka impulsu pod touto
 hodnotou ještě nezaručuje splnění všech termínů DMA ani správný obraz.
 Diagnostika sama přidává malou režii. Impulsy nejsou ve výchozím sestavení.
 Pro jejich vypnutí nastavte `-DPICOVGA_RENDER_PROFILE_PIN=` a sestavte znovu.
 
 [galaxian-test.bas](galaxian-test.bas) používá základní adresu `$C0F0`
-místo `$C0F0` a zobrazuje jednu vlastní dlaždici a až 16 neprůhledných
+a zobrazuje jednu vlastní dlaždici a až 16 neprůhledných
 vícebarevných spritů na stejných řádcích. Počet spritů `N` se nastavuje na
 řádku 5; program nejprve skryje dříve nastavené sprity. Začněte s `N=1`
 a zvyšujte jej po jednotlivých pokusech. Je určen pro
@@ -365,6 +414,7 @@ sběrnice. Pokud obraz ztratí stabilitu, test zastavte a zaznamenejte hodnotu
 | `$12` | 18 | Inverze nových znaků zapnout |
 | `$13` | 19 | HOME: kurzor `0,0` |
 | `$14` | 20 | Smazání předchozího znaku, stejně jako `$08` |
+| `$1B` | 27 | Začátek grafického příkazu pro sprite nebo vlastní znak |
 | `$1C` | 28 | Červený text |
 | `$1D` | 29 | Kurzor doprava; na konci přechod na další řádek |
 | `$1E` | 30 | Zelený text |
@@ -379,12 +429,16 @@ sběrnice. Pokud obraz ztratí stabilitu, test zastavte a zaznamenejte hodnotu
 | `$9E` | 158 | Žlutý text |
 | `$9F` | 159 | Tyrkysový text |
 
-Ostatní kódy z rozsahů `$00–$1F` a `$80–$9F` se při zápisu do terminálu
-ignorují. Na souřadnici `0,0` backspace zůstane na místě a smaže tuto buňku.
+Ostatní neuvedené kódy z rozsahů `$00–$1F` a `$80–$9F` se při zápisu do
+terminálu ignorují, pokud právě neprobíhá příjem grafického příkazu.
+Na souřadnici `0,0` backspace zůstane na místě a smaže tuto buňku.
 Při CR se zapnutým auto-LF neposílejte navíc LF, pokud nechcete přejít
 o další řádek.
 
 ## Mapa znaků
+
+Tabulky uvádějí původní znakovou sadu. Vlastní definice jednotlivých kódů
+mají při vykreslování přednost.
 
 ### ASCII `$20–$7F`
 
@@ -525,7 +579,8 @@ Například srdce `$D3` (`211`) má obraz:
 
 Příklady předpokládají, že konkrétní BASIC podporuje hexadecimální zápis `$`
 a příkazy `POKE`, `FOR` a `NEXT`. Před zadáním nového programu použijte
-`NEW`, aby nezůstaly staré řádky.
+`NEW`, aby nezůstaly staré řádky. Příklady znaků a barev počítají s původní
+znakovou sadou a výchozím řízením `$05` po zapnutí nebo resetu.
 
 ### Sedm barevných srdcí a text
 
@@ -610,9 +665,17 @@ zobrazený disk RP2040. Po restartu by se měl objevit úvodní text.
 
 | Soubor | Obsah |
 |---|---|
-| [main.c](VGA/main.c) | Registry, terminál, VRAM/CRAM, vykreslování, DMA a LED |
+| [main.c](VGA/main.c) | Inicializace a spuštění obou jader |
+| [registers.c](VGA/core/registers.c) | Registry a stav video paměti |
+| [terminal.c](VGA/core/terminal.c) | Terminálové a řídicí kódy |
+| [video_memory.c](VGA/core/video_memory.c) | VRAM, CRAM a nahrávatelné znaky |
+| [sprites.c](VGA/core/sprites.c) | Příjem grafických příkazů a data spritů |
+| [renderer.c](VGA/graphics/renderer.c) | Sestavení řádku textu a spritů |
+| [vga.c](VGA/hardware/vga.c) | VGA PIO a DMA, volitelné měření rendereru |
+| [bus.c](VGA/hardware/bus.c) | Inicializace a obsluha sběrnice, reset |
+| [status_led.c](VGA/hardware/status_led.c) | PWM a DMA stavové LED |
 | [font8x8.h](VGA/font8x8.h) | Bitmapy ASCII a grafických znaků |
 | [vga.pio](VGA/vga.pio) | VGA synchronizace a výstup RGB |
 | [bus_65c02.pio](VGA/bus_65c02.pio) | PIO programy pro čtení a zápis sběrnice |
 | [CMakeLists.txt](VGA/CMakeLists.txt) | Sestavení VGA firmwaru |
-| [build.bat](build.bat) | Výběr a sestavení projektů VGA nebo busmon |
+| [build.bat](build.bat) | Výběr a sestavení projektů VGA, busmon nebo ACIA |
