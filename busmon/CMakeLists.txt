@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.13)
 
 if(NOT DEFINED PICO_BOARD AND NOT DEFINED ENV{PICO_BOARD})
-    set(PICO_BOARD waveshare_rp2040_zero CACHE STRING "Pico target board")
+    set(PICO_BOARD olimex_rp2350_xxl CACHE STRING "Pico target board")
 endif()
 
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/pico_sdk_import.cmake")

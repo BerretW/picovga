@@ -74,7 +74,8 @@ nového programu použijte v BASICu `NEW`.
 
 ## Sestavení na Windows
 
-Použita byla deska `waveshare_rp2040_zero`, Pico SDK 2.3.1, ARM GCC, CMake,
+Firmware PicoVGA cílí na desku `waveshare_rp2040_zero`; `busmon` cílí na
+`olimex_rp2350_xxl` (RP2350B). Používají Pico SDK 2.3.1, ARM GCC, CMake,
 Ninja a Visual Studio C++ Build Tools. SDK musí mít dostupné potřebné
 závislosti; projekt `busmon` například používá TinyUSB.
 
@@ -86,7 +87,8 @@ Spusťte z kořenového adresáře projektu v PowerShellu:
 .\build.bat
 ```
 
-Pro VGA zvolte `2` nebo `V`, pro monitor sběrnice `1` nebo `B`. Skript má
+Pro VGA zvolte `2` nebo `V`, pro monitor sběrnice `1` nebo `B`. Busmon se
+sestaví pro Olimex PICO2-XXL, VGA pro Waveshare RP2040 Zero. Skript má
 nastavené místní cesty `C:\pico-sdk-2.3.1` a
 `C:\arm-none-eabi\bin`; pokud používáte jiné, upravte je v
 [build.bat](build.bat). CMake a Ninja musí být v `PATH`.
@@ -164,9 +166,29 @@ Jde o hostitelský test; neověřuje VGA, PIO, DMA ani časování sběrnice.
 | [build.bat](build.bat) | Interaktivní sestavení VGA nebo monitoru sběrnice |
 
 `busmon` je **jiný firmware**, nikoli funkce spuštěná současně s PicoVGA.
-Navíc v něm GP11 znamená A3, zatímco VGA firmware používá GP11 jako
-`/MEM_R`. Před použitím monitoru zkontrolujte jeho zapojení a případně
-desku přepojte.
+Pro zapojení sběrnice s deskou Olimex PICO2-XXL monitor používá toto mapování
+(piny desky jsou uvedeny ve [schématu výrobce](RP2350-PICO2-XXL_Rev_C.pdf)):
+
+| GPIO | Signál busmon |
+|---|---|
+| GP12 | `/MEM_R` |
+| GP13 | `/CS` |
+| GP14 | `/RESET` |
+| GP15 | `PHI2` |
+| GP16–GP23 | D0–D7 |
+| GP26–GP31 | A0–A5 |
+
+Monitor vzorkuje všechny cykly po náběžné hraně `PHI2`; režim 1 navíc
+vyžaduje aktivní `/CS`, režim 2 zobrazuje všechny cykly. Výpis obsahuje
+všechny uvedené signály včetně `/RESET`. Režim `w` sleduje změny při
+pomalém krokování a `s` vypíše okamžitý stav. Bez signálu `/MEM_W` nelze
+automaticky označit každý cyklus jako zápis; zobrazuje se stav `/MEM_R`.
+
+USB výpis ani pozorování resetu negarantují zachycení všech změn při vysoké
+rychlosti; při zahlcení mohou být cykly ztraceny. Časování a zapojení je
+nutné ověřit na skutečném hardwaru. Počítadlo ztrát zaznamenává přeplnění
+softwarového bufferu, nikoli všechny cykly ztracené v PIO. Před připojením
+ověřte, že všechny signály mají bezpečnou úroveň 3,3 V pro GPIO RP2350.
 
 ## Známá omezení
 

@@ -24,20 +24,23 @@ goto :select_project
 
 :select_busmon
 set "PROJECT_NAME=busmon"
+set "PICO_BOARD=olimex_rp2350_xxl"
 goto :project_selected
 
 :select_vga
 set "PROJECT_NAME=VGA"
+set "PICO_BOARD=waveshare_rp2040_zero"
 goto :project_selected
 
 :select_acia
 set "PROJECT_NAME=ACIA"
+set "PICO_BOARD=waveshare_rp2040_zero"
 
 :project_selected
 set "PICO_SDK_PATH=C:\pico-sdk-2.3.1"
 set "PICO_TOOLCHAIN_PATH=C:\arm-none-eabi\bin"
 set "PROJECT_DIR=%~dp0%PROJECT_NAME%"
-set "BUILD_DIR=%~dp0build-%PROJECT_NAME%-waveshare_rp2040_zero"
+set "BUILD_DIR=%~dp0build-%PROJECT_NAME%-%PICO_BOARD%"
 
 if not exist "%PROJECT_DIR%\CMakeLists.txt" (
     echo ERROR: CMakeLists.txt was not found in "%PROJECT_DIR%".
@@ -82,8 +85,8 @@ if errorlevel 1 goto :missing_vs
 where cl >nul 2>nul
 if errorlevel 1 goto :missing_vs
 
-echo Configuring %PROJECT_NAME% for Waveshare RP2040 Zero...
-cmake -S "%PROJECT_DIR%" -B "%BUILD_DIR%" -G Ninja "-DPICO_SDK_PATH=%PICO_SDK_PATH%" "-DPICO_TOOLCHAIN_PATH=%PICO_TOOLCHAIN_PATH%" -DPICO_BOARD=waveshare_rp2040_zero
+echo Configuring %PROJECT_NAME% for %PICO_BOARD%...
+cmake -S "%PROJECT_DIR%" -B "%BUILD_DIR%" -G Ninja "-DPICO_SDK_PATH=%PICO_SDK_PATH%" "-DPICO_TOOLCHAIN_PATH=%PICO_TOOLCHAIN_PATH%" -DPICO_BOARD=%PICO_BOARD%
 if errorlevel 1 goto :failed
 
 echo Building %PROJECT_NAME%...
