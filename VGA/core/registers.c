@@ -1,0 +1,243 @@
+#include "registers.h"
+
+#include "video_memory.h"
+#include "../hardware/board.h"
+#include "../config/board_config.h"
+
+#include "hardware/dma.h"
+
+static RegisterState register_state = {
+    .cursor_x = 0,
+    .cursor_y = 0,
+    .color = 0x02u,
+    .control = 0x05u,
+    .vram_address = 0,
+    .vram_select_color = false,
+    .frame_count = 0
+};
+
+static volatile uint32_t __attribute__((aligned(32))) read_regs[REGISTER_COUNT] = {
+    0xFF00u | STATUS_READY,
+    0xFF00u,
+    0xFF00u,
+    0xFF00u | ' ',
+    0xFF00u,
+    0xFF00u,
+    0xFF00u | 0x02u,
+    0xFF00u | 0x05u
+};
+
+void registers_init(void)
+{
+    register_state.cursor_x = 0;
+    register_state.cursor_y = 0;
+    register_state.color = 0x02u;
+    register_state.control = 0x05u;
+    register_state.vram_address = 0;
+    register_state.vram_select_color = false;
+    read_regs[REG_DATA_STATUS] = 0xFF00u | STATUS_READY;
+    read_regs[REG_VRAM_ADDR_LOW] = 0xFF00u;
+    read_regs[REG_VRAM_ADDR_HIGH] = 0xFF00u;
+    read_regs[REG_VRAM_DATA] = 0xFF00u | ' ';
+    read_regs[REG_CURSOR_X] = 0xFF00u;
+    read_regs[REG_CURSOR_Y] = 0xFF00u;
+    read_regs[REG_COLOR] = 0xFF00u | 0x02u;
+    read_regs[REG_CONTROL] = 0xFF00u | 0x05u;
+}
+
+void registers_sync_vram(void)
+{
+    uint16_t address = register_state.vram_address;
+    uint8_t high = (uint8_t)(((address >> 8) & 0x03u) |
+                             (register_state.vram_select_color ? 0x80u : 0x00u));
+    uint8_t value = 0u;
+    if (address < VRAM_SIZE) {
+        value = register_state.vram_select_color ?
+                video_memory_get_attribute(address) :
+                video_memory_get_character(address);
+    }
+    read_regs[REG_VRAM_ADDR_LOW] = 0xFF00u | (address & 0xFFu);
+    read_regs[REG_VRAM_ADDR_HIGH] = 0xFF00u | high;
+    read_regs[REG_VRAM_DATA] = 0xFF00u | value;
+}
+
+void registers_sync_cursor(void)
+{
+    read_regs[REG_CURSOR_X] = 0xFF00u | register_state.cursor_x;
+    read_regs[REG_CURSOR_Y] = 0xFF00u | register_state.cursor_y;
+}
+
+void registers_set_status(uint32_t status)
+{
+    read_regs[REG_DATA_STATUS] = 0xFF00u | status;
+}
+
+void registers_set_frame_status(uint16_t next_line)
+{
+    uint32_t status =
+        STATUS_READY | (next_line >= VGA_HEIGHT ? STATUS_VBLANK : 0u);
+    registers_set_status(status);
+}
+
+void registers_poll_vram_dma_increment(int dma_channel)
+{
+    if (dma_channel >= 0 && (dma_hw->intr & (1u << dma_channel))) {
+        dma_hw->intr = (1u << dma_channel);
+        if (dma_hw->ch[dma_channel].read_addr == (uintptr_t)&read_regs[REG_VRAM_DATA]) {
+            uint16_t address = register_state.vram_address + 1u;
+            if (address >= VRAM_SIZE) {
+                address = 0u;
+            }
+            register_state.vram_address = address;
+            registers_sync_vram();
+        }
+    }
+}
+
+volatile uint32_t *registers_read_table(void)
+{
+    return read_regs;
+}
+
+void registers_write(uint8_t register_id, uint8_t data)
+{
+    switch ((RegisterId)register_id) {
+        case REG_DATA_STATUS:
+            break;
+        case REG_VRAM_ADDR_LOW:
+            register_state.vram_address =
+                (uint16_t)((register_state.vram_address & 0xFF00u) | data);
+            registers_sync_vram();
+            break;
+        case REG_VRAM_ADDR_HIGH:
+            register_state.vram_select_color = (data & 0x80u) != 0u;
+            register_state.vram_address =
+                (uint16_t)((register_state.vram_address & 0x00FFu) |
+                           ((uint16_t)(data & 0x03u) << 8));
+            registers_sync_vram();
+            break;
+        case REG_VRAM_DATA:
+            if (register_state.vram_address < VRAM_SIZE) {
+                if (register_state.vram_select_color) {
+                    video_memory_set_attribute(register_state.vram_address, data);
+                } else {
+                    video_memory_set_character(register_state.vram_address, data);
+                    uint8_t attribute =
+                        (uint8_t)((register_state.color & 0x77u) |
+                                  ((register_state.control & 0x02u) ? 0x08u : 0u));
+                    video_memory_set_attribute(register_state.vram_address, attribute);
+                }
+            }
+            if (++register_state.vram_address >= VRAM_SIZE) {
+                register_state.vram_address = 0;
+            }
+            registers_sync_vram();
+            break;
+        case REG_CURSOR_X:
+            if (data < TEXT_COLUMNS) {
+                register_state.cursor_x = data;
+                read_regs[REG_CURSOR_X] = 0xFF00u | register_state.cursor_x;
+            }
+            break;
+        case REG_CURSOR_Y:
+            if (data < TEXT_ROWS) {
+                register_state.cursor_y = data;
+                read_regs[REG_CURSOR_Y] = 0xFF00u | register_state.cursor_y;
+            }
+            break;
+        case REG_COLOR:
+            register_state.color = data;
+            read_regs[REG_COLOR] = 0xFF00u | register_state.color;
+            break;
+        case REG_CONTROL:
+            if (data == 0x80u) {
+                video_memory_clear(register_state.color & 0x77u);
+                register_state.cursor_x = 0;
+                register_state.cursor_y = 0;
+                registers_sync_cursor();
+                registers_sync_vram();
+            } else {
+                if (data & 0x80u) {
+                    video_memory_clear(register_state.color & 0x77u);
+                    register_state.cursor_x = 0;
+                    register_state.cursor_y = 0;
+                    registers_sync_cursor();
+                }
+                register_state.control = data & 0x7Fu;
+                read_regs[REG_CONTROL] = 0xFF00u | register_state.control;
+                registers_sync_vram();
+            }
+            break;
+    }
+}
+
+void registers_reset(void)
+{
+    register_state.color = 0x02u;
+    register_state.control = 0x05u;
+    register_state.vram_address = 0;
+    register_state.vram_select_color = false;
+    video_memory_clear(register_state.color & 0x77u);
+    register_state.cursor_x = 0;
+    register_state.cursor_y = 0;
+    registers_sync_cursor();
+    registers_sync_vram();
+    read_regs[REG_COLOR] = 0xFF00u | register_state.color;
+    read_regs[REG_CONTROL] = 0xFF00u | register_state.control;
+}
+
+uint8_t registers_get_cursor_x(void) { return register_state.cursor_x; }
+uint8_t registers_get_cursor_y(void) { return register_state.cursor_y; }
+uint8_t registers_get_color(void) { return register_state.color; }
+uint8_t registers_get_control(void) { return register_state.control; }
+uint32_t registers_get_frame_count(void) { return register_state.frame_count; }
+void registers_increment_frame_count(void) { register_state.frame_count++; }
+
+void registers_set_cursor(uint8_t cursor_x, uint8_t cursor_y)
+{
+    if (cursor_x < TEXT_COLUMNS) register_state.cursor_x = cursor_x;
+    if (cursor_y < TEXT_ROWS) register_state.cursor_y = cursor_y;
+    registers_sync_cursor();
+}
+
+void registers_set_cursor_x(uint8_t cursor_x)
+{
+    if (cursor_x < TEXT_COLUMNS) {
+        register_state.cursor_x = cursor_x;
+        registers_sync_cursor();
+    }
+}
+
+void registers_set_cursor_y(uint8_t cursor_y)
+{
+    if (cursor_y < TEXT_ROWS) {
+        register_state.cursor_y = cursor_y;
+        registers_sync_cursor();
+    }
+}
+
+void registers_set_color(uint8_t color)
+{
+    register_state.color = color;
+    read_regs[REG_COLOR] = 0xFF00u | register_state.color;
+}
+
+void registers_set_control(uint8_t control)
+{
+    register_state.control = control & 0x7Fu;
+    read_regs[REG_CONTROL] = 0xFF00u | register_state.control;
+}
+
+void registers_clear_screen(void)
+{
+    video_memory_clear(register_state.color & 0x77u);
+    register_state.cursor_x = 0;
+    register_state.cursor_y = 0;
+    registers_sync_cursor();
+    registers_sync_vram();
+}
+
+uint16_t registers_get_vram_address(void)
+{
+    return register_state.vram_address;
+}

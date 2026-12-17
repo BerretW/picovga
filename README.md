@@ -15,8 +15,8 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 - Osm přímých barev, samostatná barva textu a pozadí každé buňky.
 - ASCII znaky, vlastní grafické znaky, vybrané řídicí kódy podobné PETSCII,
   inverze, kurzor a scrollování.
-- Čtyři překryvné sprity 16 × 16 bodů, jednobarevné i vícebarevné, ovládané
-  přes stávající sběrnici 65C02.
+- Až 16 překryvných spritů 16 × 16 bodů, jednobarevných i vícebarevných,
+  a nahrávatelné znakové dlaždice 8 × 8 přes stávající sběrnici 65C02.
 - Přímý zápis znakové paměti VRAM a barevné paměti CRAM.
 - Osm registrů pro 65C02; příklady předpokládají základní adresu `$CF00`.
 - Stavová RGB LED na desce; aktuální implementace jejího blikání zatím
@@ -29,6 +29,7 @@ režim, HDMI a zvuk nejsou zatím implementovány.
 
 Podrobný popis registrů, řídicích kódů, barev, zapojení, příkladů a kompletní
 mapy grafických znaků je v [dokumentaci PicoVGA](PicoVGA-dokumentace.md).
+Pro tisk je k dispozici [příručka pro vývoj aplikací (PDF)](docs/PicoVGA-aplikacni-prirucka.pdf).
 
 ## Hardware
 
@@ -84,8 +85,8 @@ Spusťte z kořenového adresáře projektu v PowerShellu:
 .\build.bat
 ```
 
-Zvolte `2` nebo `V` pro VGA; `1` nebo `B` sestaví samostatný monitor
-sběrnice. Skript má nastavené místní cesty `C:\pico-sdk-2.3.1` a
+Pro VGA zvolte `2` nebo `V`, pro monitor sběrnice `1` nebo `B`. Skript má
+nastavené místní cesty `C:\pico-sdk-2.3.1` a
 `C:\arm-none-eabi\bin`; pokud používáte jiné, upravte je v
 [build.bat](build.bat). CMake a Ninja musí být v `PATH`.
 
@@ -105,6 +106,14 @@ sestavuje s nastavením `copy_to_ram`.
 
 ## Testování
 
+[bus-test.bas](bus-test.bas) zapisuje testovací vzor do 16 buněk VRAM a CRAM
+(adresy 248–263) pro vizuální kontrolu. Buňky přepisuje; automatické zpětné
+čtení zatím neobsahuje: předchozí varianta s `PEEK` a složenými příkazy
+vyvolala v použitém BASICu syntaktické chyby.
+
+Pro záznam měření při zátěži použijte
+[protokol osciloskopu a multimetru](docs/HARDWARE_STRESS_TEST_FORM.md).
+
 [stress-test.bas](stress-test.bas) provádí 7 000 zápisů do VRAM, 7 000 zápisů
 do CRAM a 120 řádků scrollování; na konci zobrazí sedm barevných srdcí.
 Test byl úspěšně spuštěn na prototypu. Jeho dokončení neověřuje zpětným
@@ -114,16 +123,44 @@ Na prototypu proběhly také vizuální a zátěžové testy v assembleru. Přes
 rychlost, dlouhodobá spolehlivost a čtení při zátěži zatím nejsou
 prokázány.
 
+[galaxian-test.bas](galaxian-test.bas) je vizuální zátěžový test
+nahrávatelného znaku a až 16 vícebarevných spritů na stejných řádcích. Počet
+se nastavuje na řádku 5; začíná jedním spritem. Používá
+základní adresu `$C0F0`, na rozdíl od ostatních příkladů s adresou `$CF00`. Nové
+funkce a časová rezerva dosud nebyly ověřeny na skutečné desce; test není
+hra ani automatické ověření zápisů. Postup měření je v
+[dokumentaci](PicoVGA-dokumentace.md#měření-doby-vykreslení).
+
+Regresní test rendereru a příkazů lze spustit v příkazovém řádku
+s inicializovaným prostředím Visual Studio C++ Build Tools:
+
+```bat
+cd build-VGA-waveshare_rp2040_zero
+cl /nologo /std:c11 /W4 /WX /Fe:graphics_test.exe ..\VGA\tests\graphics_test.c ..\VGA\core\sprites.c ..\VGA\core\video_memory.c ..\VGA\graphics\renderer.c
+graphics_test.exe
+```
+
+Jde o hostitelský test; neověřuje VGA, PIO, DMA ani časování sběrnice.
+
 ## Struktura projektu
 
 | Cesta | Obsah |
 |---|---|
 | [VGA/](VGA/) | Zdrojový kód VGA firmwaru a znaková sada |
+| [VGA/hardware/](VGA/hardware/) | Inicializace desky, sběrnice, VGA a stavové LED |
+| [VGA/core/](VGA/core/) | Registry, videopaměť, terminál a sprity |
+| [VGA/graphics/](VGA/graphics/) | Sestavení obrazových řádků |
+| [VGA/config/](VGA/config/) | Konfigurace desky a parametrů obrazu |
+| [VGA/boards/](VGA/boards/) | Konkrétní hardwarové profily |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Přehled modulu a toku dat |
+| [docs/HARDWARE_PROFILES.md](docs/HARDWARE_PROFILES.md) | Hardwarové profily a PIO omezení |
+| [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) | Potenciální rizika bez změny firmwaru |
 | [busmon/](busmon/) | Samostatný monitor zápisů 65C02 přes USB |
 | [PicoVGA-dokumentace.md](PicoVGA-dokumentace.md) | Podrobná dokumentace a mapa znaků |
+| [bus-test.bas](bus-test.bas) | BASIC test zápisu a vizuální kontrola VRAM/CRAM |
 | [stress-test.bas](stress-test.bas) | BASIC test zápisu a scrollování |
 | [bas.bas](bas.bas) | Další BASIC test VGA |
-| [build.bat](build.bat) | Interaktivní sestavení VGA nebo monitoru |
+| [build.bat](build.bat) | Interaktivní sestavení VGA nebo monitoru sběrnice |
 
 `busmon` je **jiný firmware**, nikoli funkce spuštěná současně s PicoVGA.
 Navíc v něm GP11 znamená A3, zatímco VGA firmware používá GP11 jako
@@ -139,6 +176,8 @@ desku přepojte.
 - Maximální bezpečná rychlost sběrnice a rezerva mezi změnou směru převodníku
   a uvolněním datových pinů dosud nebyly změřeny. Nastavení 4 mA na GPIO není
   proudová ochrana proti konfliktu.
+- 16 současných spritů, zvláště na stejném řádku, zatím nemá změřenou
+  časovou rezervu; počet spritů proto není zárukou plynulých 60 Hz.
 - Barevný výstup je přímo omezen na osm barev; skutečné pořadí barev závisí
   na zapojení.
 

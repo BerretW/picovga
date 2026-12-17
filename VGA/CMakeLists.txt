@@ -12,9 +12,33 @@ project(pet_vga C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
+set(PICOVGA_RENDER_PROFILE_PIN "" CACHE STRING
+    "Optional spare GPIO for scanline renderer timing pulses")
+
 add_executable(pet_vga
     main.c
+    hardware/board.c
+    hardware/bus.c
+    hardware/status_led.c
+    hardware/vga.c
+    core/registers.c
+    core/video_memory.c
+    core/terminal.c
+    core/sprites.c
+    graphics/renderer.c
 )
+
+target_include_directories(pet_vga PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+)
+
+if(NOT PICOVGA_RENDER_PROFILE_PIN STREQUAL "")
+    if(NOT PICOVGA_RENDER_PROFILE_PIN MATCHES "^[0-9]+$")
+        message(FATAL_ERROR "PICOVGA_RENDER_PROFILE_PIN must be a GPIO number")
+    endif()
+    target_compile_definitions(pet_vga PRIVATE
+        PICOVGA_RENDER_PROFILE_PIN=${PICOVGA_RENDER_PROFILE_PIN})
+endif()
 
 pico_generate_pio_header(pet_vga ${CMAKE_CURRENT_LIST_DIR}/vga.pio)
 pico_generate_pio_header(pet_vga ${CMAKE_CURRENT_LIST_DIR}/bus_65c02.pio)
