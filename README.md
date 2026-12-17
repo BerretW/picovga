@@ -18,7 +18,7 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 - Až 16 překryvných spritů 16 × 16 bodů, jednobarevných i vícebarevných,
   a nahrávatelné znakové dlaždice 8 × 8 přes stávající sběrnici 65C02.
 - Přímý zápis znakové paměti VRAM a barevné paměti CRAM.
-- Osm registrů pro 65C02; příklady předpokládají základní adresu `$CF00`.
+- Osm registrů pro 65C02; na současném hardwaru jsou na `$C0F0–$C0F7`.
 - Stavová RGB LED na desce; aktuální implementace jejího blikání zatím
   vyžaduje ověření na hardwaru.
 
@@ -56,16 +56,17 @@ Při testování se také ukázalo možné prohození červeného a modrého kan
 ## Rychlý začátek
 
 1. Připravte zapojení s odpovídajícími napěťovými úrovněmi a dekodérem
-   adresy. Příklady níže používají `$CF00–$CF07`.
+   adresy. Na současném hardwaru je okno `$C0F0–$C0F7`; u jiného
+   dekodéru upravte základní adresu v příkladech.
 2. Sestavte firmware nebo použijte vlastní ověřený soubor UF2.
 3. Připojte RP2040 v režimu BOOTSEL a zkopírujte UF2 na jeho disk.
 4. Po restartu by měl VGA monitor zobrazit úvodní text.
 5. Zkuste například následující příkazy v BASICu:
 
 ```basic
-10 POKE $CF06,7
-20 POKE $CF00,147
-30 POKE $CF00,211
+10 POKE $C0F6,7
+20 POKE $C0F0,147
+30 POKE $C0F0,211
 ```
 
 Program vymaže obrazovku a vypíše bílé srdce na černém pozadí. Před zadáním
@@ -126,7 +127,7 @@ prokázány.
 [galaxian-test.bas](galaxian-test.bas) je vizuální zátěžový test
 nahrávatelného znaku a až 16 vícebarevných spritů na stejných řádcích. Počet
 se nastavuje na řádku 5; začíná jedním spritem. Používá
-základní adresu `$C0F0`, na rozdíl od ostatních příkladů s adresou `$CF00`. Nové
+stejnou základní adresu `$C0F0` jako ostatní příklady. Nové
 funkce a časová rezerva dosud nebyly ověřeny na skutečné desce; test není
 hra ani automatické ověření zápisů. Postup měření je v
 [dokumentaci](PicoVGA-dokumentace.md#měření-doby-vykreslení).
@@ -171,7 +172,7 @@ desku přepojte.
 
 - RP2040 běží na **252 MHz**, tedy nad specifikací; stabilita není zaručena.
 - Čtení registrů je experimentální; zvláště automatický posun při čtení
-  `$CF03` potřebuje další ověření.
+  `$C0F3` potřebuje další ověření.
 - Bit `READY` je zatím trvale nastavený a není potvrzením přijetí zápisu.
 - Maximální bezpečná rychlost sběrnice a rezerva mezi změnou směru převodníku
   a uvolněním datových pinů dosud nebyly změřeny. Nastavení 4 mA na GPIO není
