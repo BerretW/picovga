@@ -21,7 +21,7 @@ int main(void)
     terminal_puts("\xF5   \x9E*** \x05COMMODORE PET VGA 40X25 \x9E***    \x9F\xF5");
     terminal_puts("\xF8\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF9");
     terminal_puts("\x1E" "PICO2-XXL / VGA TEST.\r\r");
-    terminal_puts("65C02 WRITE ONLY / READ DISABLED.\r");
+    terminal_puts("65C02 READ / WRITE TEST.\r");
 
     registers_sync_vram();
     registers_sync_cursor();

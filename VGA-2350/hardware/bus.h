@@ -1,7 +1,7 @@
 #ifndef PICOVGA_HARDWARE_BUS_H
 #define PICOVGA_HARDWARE_BUS_H
 
-/** Initialize write-only 65C02 bus capture; data pins remain inputs. */
+/** Initialize 65C02 bus capture and experimental PIO/DMA reads. */
 void bus_init(void);
 void bus_core0_loop(void);
 

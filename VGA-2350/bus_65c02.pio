@@ -9,3 +9,40 @@ wait_cycle:
     jmp pin, wait_cycle
     in pins, 20
 .wrap
+
+.program bus_read
+; IN base GP12: MEM_R, /CS, /RESET, PHI2, D0..D7, GP24..25, A0..A2.
+; X contains the upper 27 bits of the aligned DMA register table address.
+.wrap_target
+read_cycle:
+    mov isr, null
+    wait 0 gpio 15
+    wait 1 gpio 15
+    in pins, 17
+    mov osr, isr
+    out y, 2
+    jmp !y, read_selected
+    jmp read_cycle
+read_selected:
+    out null, 12
+    out y, 3
+    mov isr, null
+    in x, 27
+    in y, 3
+    in null, 2             ; autopush the DMA register address
+wait_dma:
+    mov y, status          ; 0 when a DMA response is in the TX FIFO
+    jmp !y, read_ready
+    jmp pin, wait_dma      ; continue only while PHI2 is high
+    pull block             ; discard a response for an expired cycle
+    jmp read_cycle
+read_ready:
+    pull block
+    out pins, 8
+    jmp pin, read_enable
+    jmp read_cycle
+read_enable:
+    out pindirs, 8
+    wait 0 gpio 15
+    out pindirs, 8         ; remaining bits are zero: release D0..D7
+.wrap

@@ -98,12 +98,20 @@ GP42 pro VSYNC. Původních osm barev se převádí na plnou nebo nulovou úrove
 všech tří bitů příslušného barevného kanálu. RP2350 běží na 252 MHz, nad
 specifikací; stabilita přetaktování zatím nebyla ověřena.
 
-Port zatím přijímá pouze zápisy 65C02: při aktivním `/CS` a vysokém `PHI2`
-znamená `MEM_R=1` zápis, `MEM_R=0` čtení. **Čtení z registrů není
-implementováno**, datové GPIO zůstávají trvale vstupy. Zpracovávají se pouze
-A0–A2; A3–A5 nerozšiřují sadu registrů. Časování, zapojení, VGA výstup a
-zachytávání sběrnice dosud nebyly ověřeny na hardwaru; při zahlcení mohou být
-zápisy ztraceny. Před připojením ověřte 3,3V úrovně i převodník sběrnice.
+Při aktivním `/CS` a vysokém `PHI2` znamená `MEM_R=1` zápis, `MEM_R=0`
+čtení. Základní zápis byl ověřen na desce; čtení je experimentální.
+Datové GPIO se při vybraném čtení přepínají na výstup. Zapojení předpokládá
+převodník 74LVC4245A s `/OE` řízeným `/CS` a `DIR` signálem `MEM_R`.
+
+Před testováním čtení ověřte osciloskopem, že se datové GPIO včas uvolní při
+konci `PHI2` a změně směru převodníku; jinak hrozí kolize na sběrnici. Zkuste
+nejprve pomalé krokování, teprve poté vyšší frekvence. Když PIO rozpozná
+konec fáze před DMA odpovědí, odpověď zahodí; rychlost a stabilita čtení
+nejsou ověřené. Výsledek `$C0` při čtení registru na 4 MHz byl hlášen i
+po funkčním zápisu; zkrácení čtecí cesty zatím nebylo ověřeno na desce.
+Automatický posun adresy při čtení VRAM může selhat při ztraceném nebo rychle
+opakovaném čtení. Zpracovávají se pouze A0–A2; A3–A5 nerozšiřují sadu
+registrů. Při zahlcení mohou být zápisy ztraceny. Ověřte také 3,3V úrovně.
 
 ### Přímo přes CMake
 

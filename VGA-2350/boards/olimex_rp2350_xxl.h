@@ -26,7 +26,9 @@
 #define PIO_VGA_BLOCK pio1
 #define PIO_VSYNC_BLOCK pio2
 #define PIO_BUS_WRITE_BLOCK pio0
+#define PIO_BUS_READ_BLOCK pio0
 #define SM_BUS_WRITE 0
+#define SM_BUS_READ 1
 #define SM_VGA_HSYNC 0
 #define SM_VGA_RGB 1
 #define SM_VGA_VSYNC 0

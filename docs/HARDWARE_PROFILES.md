@@ -7,7 +7,7 @@ state-machine assignments, control polarities, GPIO pull resistors, drive
 strength, and status LED parameters. The source of each hardware setting is
 [VGA-2040/boards/waveshare_rp2040_zero.h](../VGA-2040/boards/waveshare_rp2040_zero.h).
 
-An experimental, write-only RP2350 port is in
+An experimental RP2350 port is in
 [VGA-2350/](../VGA-2350/); its board profile is
 [olimex_rp2350_xxl.h](../VGA-2350/boards/olimex_rp2350_xxl.h).
 Its timing and hardware operation have not yet been verified.
