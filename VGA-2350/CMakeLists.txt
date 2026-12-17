@@ -24,6 +24,12 @@ endif()
 
 set(PICOVGA_RENDER_PROFILE_PIN "" CACHE STRING
     "Optional spare GPIO for scanline renderer timing pulses")
+option(PICOVGA_READ_DIAGNOSTIC "Return a fixed value for bus read diagnostics" OFF)
+option(PICOVGA_DMA_DIAGNOSTIC "Show DMA bus read diagnostics on screen" OFF)
+option(PICOVGA_IGNORE_BUS_RESET "Ignore the external bus reset input for testing" OFF)
+if(PICOVGA_READ_DIAGNOSTIC AND PICOVGA_DMA_DIAGNOSTIC)
+    message(FATAL_ERROR "Select only one bus read diagnostic")
+endif()
 
 add_executable(pet_vga
     main.c
@@ -42,6 +48,16 @@ add_executable(pet_vga
 target_include_directories(pet_vga PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
 )
+
+if(PICOVGA_READ_DIAGNOSTIC)
+    target_compile_definitions(pet_vga PRIVATE PICOVGA_READ_DIAGNOSTIC=1)
+endif()
+if(PICOVGA_DMA_DIAGNOSTIC)
+    target_compile_definitions(pet_vga PRIVATE PICOVGA_DMA_DIAGNOSTIC=1)
+endif()
+if(PICOVGA_IGNORE_BUS_RESET)
+    target_compile_definitions(pet_vga PRIVATE PICOVGA_IGNORE_BUS_RESET=1)
+endif()
 
 if(NOT PICOVGA_RENDER_PROFILE_PIN STREQUAL "")
     if(NOT PICOVGA_RENDER_PROFILE_PIN MATCHES "^[0-9]+$")

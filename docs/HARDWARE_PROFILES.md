@@ -10,7 +10,10 @@ strength, and status LED parameters. The source of each hardware setting is
 An experimental RP2350 port is in
 [VGA-2350/](../VGA-2350/); its board profile is
 [olimex_rp2350_xxl.h](../VGA-2350/boards/olimex_rp2350_xxl.h).
-Its timing and hardware operation have not yet been verified.
+Basic 65C02 register writes and reads have been confirmed on the Olimex
+prototype. Use [vga2350-rw.bas](../examples/vga2350-rw.bas) with the normal
+firmware to check register and VRAM/CRAM readback. Bus timing margins and
+reliability under sustained load have not been measured.
 
 The current PIO programs require contiguous D0-D7, A0-A2, and RGB pins.
 The board profile contains `_Static_assert` checks for these layouts and for

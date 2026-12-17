@@ -5,6 +5,8 @@
 #include "../config/board_config.h"
 
 #include "hardware/dma.h"
+#include "hardware/pio.h"
+#include "pico/critical_section.h"
 
 static RegisterState register_state = {
     .cursor_x = 0,
@@ -27,8 +29,36 @@ static volatile uint32_t __attribute__((aligned(32))) read_regs[REGISTER_COUNT] 
     0xFF00u | 0x05u
 };
 
+static critical_section_t read_regs_lock;
+static bool pio_read_cache_enabled;
+
+static void registers_store_read(RegisterId reg, uint32_t value)
+{
+    critical_section_enter_blocking(&read_regs_lock);
+    read_regs[reg] = 0xFF00u | value;
+    if (pio_read_cache_enabled) {
+        uint index = (uint)reg & ~1u;
+        PIO_BUS_READ_BLOCK->rxf_putget[SM_BUS_READ][index / 2u] =
+            (read_regs[index] & 0xFFFFu) | (read_regs[index + 1u] << 16);
+    }
+    critical_section_exit(&read_regs_lock);
+}
+
+void registers_enable_pio_read_cache(void)
+{
+    critical_section_enter_blocking(&read_regs_lock);
+    for (uint index = 0; index < REGISTER_COUNT; index += 2u) {
+        PIO_BUS_READ_BLOCK->rxf_putget[SM_BUS_READ][index / 2u] =
+            (read_regs[index] & 0xFFFFu) | (read_regs[index + 1u] << 16);
+    }
+    pio_read_cache_enabled = true;
+    critical_section_exit(&read_regs_lock);
+}
+
 void registers_init(void)
 {
+    critical_section_init(&read_regs_lock);
+    pio_read_cache_enabled = false;
     register_state.cursor_x = 0;
     register_state.cursor_y = 0;
     register_state.color = 0x02u;
@@ -56,20 +86,20 @@ void registers_sync_vram(void)
                 video_memory_get_attribute(address) :
                 video_memory_get_character(address);
     }
-    read_regs[REG_VRAM_ADDR_LOW] = 0xFF00u | (address & 0xFFu);
-    read_regs[REG_VRAM_ADDR_HIGH] = 0xFF00u | high;
-    read_regs[REG_VRAM_DATA] = 0xFF00u | value;
+    registers_store_read(REG_VRAM_ADDR_LOW, address & 0xFFu);
+    registers_store_read(REG_VRAM_ADDR_HIGH, high);
+    registers_store_read(REG_VRAM_DATA, value);
 }
 
 void registers_sync_cursor(void)
 {
-    read_regs[REG_CURSOR_X] = 0xFF00u | register_state.cursor_x;
-    read_regs[REG_CURSOR_Y] = 0xFF00u | register_state.cursor_y;
+    registers_store_read(REG_CURSOR_X, register_state.cursor_x);
+    registers_store_read(REG_CURSOR_Y, register_state.cursor_y);
 }
 
 void registers_set_status(uint32_t status)
 {
-    read_regs[REG_DATA_STATUS] = 0xFF00u | status;
+    registers_store_read(REG_DATA_STATUS, status);
 }
 
 void registers_set_frame_status(uint16_t next_line)
@@ -79,17 +109,22 @@ void registers_set_frame_status(uint16_t next_line)
     registers_set_status(status);
 }
 
+void registers_advance_vram_read(void)
+{
+    uint16_t address = register_state.vram_address + 1u;
+    if (address >= VRAM_SIZE) {
+        address = 0u;
+    }
+    register_state.vram_address = address;
+    registers_sync_vram();
+}
+
 void registers_poll_vram_dma_increment(int dma_channel)
 {
     if (dma_channel >= 0 && (dma_hw->intr & (1u << dma_channel))) {
         dma_hw->intr = (1u << dma_channel);
         if (dma_hw->ch[dma_channel].read_addr == (uintptr_t)&read_regs[REG_VRAM_DATA]) {
-            uint16_t address = register_state.vram_address + 1u;
-            if (address >= VRAM_SIZE) {
-                address = 0u;
-            }
-            register_state.vram_address = address;
-            registers_sync_vram();
+            registers_advance_vram_read();
         }
     }
 }
@@ -136,18 +171,18 @@ void registers_write(uint8_t register_id, uint8_t data)
         case REG_CURSOR_X:
             if (data < TEXT_COLUMNS) {
                 register_state.cursor_x = data;
-                read_regs[REG_CURSOR_X] = 0xFF00u | register_state.cursor_x;
+                registers_store_read(REG_CURSOR_X, register_state.cursor_x);
             }
             break;
         case REG_CURSOR_Y:
             if (data < TEXT_ROWS) {
                 register_state.cursor_y = data;
-                read_regs[REG_CURSOR_Y] = 0xFF00u | register_state.cursor_y;
+                registers_store_read(REG_CURSOR_Y, register_state.cursor_y);
             }
             break;
         case REG_COLOR:
             register_state.color = data;
-            read_regs[REG_COLOR] = 0xFF00u | register_state.color;
+            registers_store_read(REG_COLOR, register_state.color);
             break;
         case REG_CONTROL:
             if (data == 0x80u) {
@@ -164,7 +199,7 @@ void registers_write(uint8_t register_id, uint8_t data)
                     registers_sync_cursor();
                 }
                 register_state.control = data & 0x7Fu;
-                read_regs[REG_CONTROL] = 0xFF00u | register_state.control;
+                registers_store_read(REG_CONTROL, register_state.control);
                 registers_sync_vram();
             }
             break;
@@ -182,8 +217,8 @@ void registers_reset(void)
     register_state.cursor_y = 0;
     registers_sync_cursor();
     registers_sync_vram();
-    read_regs[REG_COLOR] = 0xFF00u | register_state.color;
-    read_regs[REG_CONTROL] = 0xFF00u | register_state.control;
+    registers_store_read(REG_COLOR, register_state.color);
+    registers_store_read(REG_CONTROL, register_state.control);
 }
 
 uint8_t registers_get_cursor_x(void) { return register_state.cursor_x; }
@@ -219,13 +254,13 @@ void registers_set_cursor_y(uint8_t cursor_y)
 void registers_set_color(uint8_t color)
 {
     register_state.color = color;
-    read_regs[REG_COLOR] = 0xFF00u | register_state.color;
+    registers_store_read(REG_COLOR, register_state.color);
 }
 
 void registers_set_control(uint8_t control)
 {
     register_state.control = control & 0x7Fu;
-    read_regs[REG_CONTROL] = 0xFF00u | register_state.control;
+    registers_store_read(REG_CONTROL, register_state.control);
 }
 
 void registers_clear_screen(void)

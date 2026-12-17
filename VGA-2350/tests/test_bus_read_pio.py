@@ -2,9 +2,9 @@ import pathlib
 import unittest
 
 
-def load_program():
+def load_program(name):
     source = (pathlib.Path(__file__).resolve().parents[1] / "bus_65c02.pio").read_text()
-    program = source.split(".program bus_read", 1)[1]
+    program = source.split(f".program {name}\n", 1)[1].split(".program ", 1)[0]
     instructions = []
     labels = {}
     for line in program.splitlines():
@@ -19,8 +19,8 @@ def load_program():
 
 
 class ReadMachine:
-    def __init__(self, latency):
-        self.instructions, self.labels = load_program()
+    def __init__(self, latency, program="bus_read"):
+        self.instructions, self.labels = load_program(program)
         self.pc = 0
         self.x = 0x20000100 >> 5
         self.y = self.isr = self.osr = self.shift_count = 0
@@ -33,10 +33,20 @@ class ReadMachine:
         self.pending = []
         self.requests = []
         self.driven = []
+        self.irqs = set()
+        self.cache = [(0xFF00 | i) | ((0xFF00 | (i + 1)) << 16)
+                      for i in range(0, 8, 2)]
         self.latency = latency
         self.tick = 0
+        self.delay = 0
+        self.in_base = 26 if program == "bus_read_dma_diagnostic" else 12
+        self.jump_on_mem_r = program != "bus_read_diagnostic"
+        if program == "bus_read_diagnostic":
+            self.x = 0xFF05
 
-    def run(self, ticks, phi2, mem_r=0, cs=0, address=0, data=0):
+    def run(self, ticks, phi2, mem_r=None, cs=0, address=0, data=0):
+        if mem_r is None:
+            mem_r = 0 if phi2 else 1
         self.phi2, self.mem_r, self.cs, self.address = phi2, mem_r, cs, address
         self.data = data
         for _ in range(ticks):
@@ -47,29 +57,49 @@ class ReadMachine:
         while self.pending and self.pending[0][0] <= self.tick:
             self.fifo.append(self.pending.pop(0)[1])
 
+        if self.delay:
+            self.delay -= 1
+            return
+
         ins = self.instructions[self.pc]
         op = ins[0]
         next_pc = (self.pc + 1) % len(self.instructions)
         pins = (self.mem_r << 12) | (self.cs << 13) | (1 << 14)
         pins |= (self.phi2 << 15) | (self.data << 16) | (self.address << 26)
+        input_pins = ((pins >> self.in_base) |
+                      (pins << (32 - self.in_base))) & 0xFFFFFFFF
 
-        if op == "wait":
-            if self.phi2 != int(ins[1]):
+        if op == "nop":
+            self.delay = int(ins[1].strip("[]")) if len(ins) > 1 else 0
+        elif op == "wait":
+            pin_value = (pins >> int(ins[3])) & 1
+            if pin_value != int(ins[1]):
                 return
         elif op == "jmp":
             if len(ins) == 2:
                 next_pc = self.labels[ins[1]]
-            elif (ins[1] == "!y" and not self.y) or (ins[1] == "pin" and self.phi2):
+            elif ins[1] == "y--":
+                previous = self.y
+                self.y = (self.y - 1) & 0xFFFFFFFF
+                if previous:
+                    next_pc = self.labels[ins[2]]
+            elif (ins[1] == "!x" and not self.x) or (ins[1] == "!y" and not self.y) or (
+                ins[1] == "pin" and (self.mem_r if self.jump_on_mem_r else self.phi2)
+            ):
                 next_pc = self.labels[ins[2]]
         elif op == "mov":
-            value = {"isr": self.isr, "osr": self.osr, "null": 0,
-                     "status": 0 if self.fifo else 0xFFFFFFFF}[ins[2]]
+            if ins[2] == "rxfifo[y]":
+                value = self.cache[self.y & 3]
+            else:
+                value = {"isr": self.isr, "osr": self.osr, "x": self.x, "null": 0,
+                         "pins": input_pins,
+                         "status": 0 if self.fifo else 0xFFFFFFFF}[ins[2]]
             setattr(self, ins[1], value)
             if ins[1] == "isr":
                 self.shift_count = 0
         elif op == "in":
             count = int(ins[2])
-            value = {"pins": pins >> 12, "x": self.x, "y": self.y, "null": 0}[ins[1]]
+            value = {"pins": input_pins, "x": self.x, "y": self.y, "null": 0}[ins[1]]
             self.isr = ((self.isr << count) | (value & ((1 << count) - 1))) & 0xFFFFFFFF
             self.shift_count += count
             if self.shift_count == 32:
@@ -82,8 +112,8 @@ class ReadMachine:
             self.osr >>= count
             if ins[1] == "pins":
                 self.output = value
-            elif ins[1] == "y":
-                self.y = value
+            elif ins[1] in ("x", "y"):
+                setattr(self, ins[1], value)
             elif ins[1] == "pindirs":
                 self.directions = value
                 if value:
@@ -92,21 +122,78 @@ class ReadMachine:
             if not self.fifo:
                 return
             self.osr = self.fifo.pop(0)
+        elif op == "irq":
+            self.irqs.add(int(ins[1]))
         else:
             raise AssertionError(f"Unknown instruction: {ins}")
         self.pc = next_pc
 
 
 class BusReadTest(unittest.TestCase):
+    def test_dma_diagnostic_marks_output_and_requests_register(self):
+        machine = ReadMachine(latency=5, program="bus_read_dma_diagnostic")
+        machine.run(5, 0, address=6)
+        machine.run(31, 1, address=6)
+        machine.run(10, 0, address=6)
+        self.assertEqual(machine.irqs, {0})
+        self.assertEqual(machine.requests, [0x20000118])
+        self.assertEqual(machine.directions, 0)
+
+    def test_dma_diagnostic_does_not_mark_late_response_as_output(self):
+        machine = ReadMachine(latency=60, program="bus_read_dma_diagnostic")
+        machine.run(5, 0, address=6)
+        machine.run(31, 1, address=6)
+        machine.run(100, 0, address=6)
+        self.assertEqual(machine.irqs, set())
+        self.assertEqual(machine.requests, [0x20000118])
+        self.assertEqual(machine.directions, 0)
+
+    def test_diagnostic_fixed_value_and_unselected_cycles(self):
+        for mem_r, cs in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            machine = ReadMachine(latency=0, program="bus_read_diagnostic")
+            machine.run(5, 0)
+            for high_tick in range(1, 32):
+                machine.run(1, 1, mem_r=mem_r, cs=cs, address=6)
+                if machine.directions:
+                    break
+            if mem_r == cs == 0:
+                self.assertLessEqual(high_tick, 18)
+                self.assertEqual(machine.driven, [(1, 0, 0, 5)])
+            else:
+                self.assertEqual(machine.driven, [])
+            machine.run(10, 0, cs=cs)
+            self.assertEqual(machine.directions, 0)
+            self.assertEqual(machine.irqs, {0, 1} if mem_r == cs == 0 else set())
+
+    def test_diagnostic_waits_for_controls_to_settle(self):
+        machine = ReadMachine(latency=0, program="bus_read_diagnostic")
+        machine.run(5, 0)
+        machine.run(3, 1, mem_r=1, cs=1)
+        machine.run(28, 1, mem_r=0, cs=0, address=6)
+        machine.run(10, 0)
+        self.assertEqual(machine.driven, [(1, 0, 0, 5)])
+        self.assertEqual(machine.irqs, {0, 1})
+        self.assertEqual(machine.directions, 0)
+
+    def test_diagnostic_rejects_late_write(self):
+        machine = ReadMachine(latency=0, program="bus_read_diagnostic")
+        machine.run(5, 0)
+        machine.run(3, 1, mem_r=0, cs=0)
+        machine.run(28, 1, mem_r=1, cs=0, address=6)
+        machine.run(10, 0)
+        self.assertEqual(machine.driven, [])
+        self.assertEqual(machine.irqs, set())
+
     def test_selected_reads_all_registers(self):
         for address in range(8):
             machine = ReadMachine(latency=5)
             machine.run(5, 0)
             machine.run(100, 1, address=address)
             machine.run(10, 0, address=address)
-            self.assertEqual(machine.requests, [0x20000100 + 4 * address])
+            self.assertEqual(machine.requests, [])
             self.assertEqual(machine.driven, [(1, 0, 0, address)])
             self.assertEqual(machine.directions, 0)
+            self.assertEqual(machine.irqs, {0} if address == 3 else set())
 
     def test_write_and_unselected_read_do_not_drive(self):
         for mem_r, cs in ((1, 0), (0, 1), (1, 1)):
@@ -122,7 +209,7 @@ class BusReadTest(unittest.TestCase):
         machine.run(5, 0)
         machine.run(31, 1, address=0x3e, data=0xff)
         machine.run(10, 0, address=0x3e, data=0xff)
-        self.assertEqual(machine.requests, [0x20000118])
+        self.assertEqual(machine.requests, [])
         self.assertEqual(machine.driven, [(1, 0, 0, 6)])
         self.assertEqual(machine.directions, 0)
 
@@ -135,8 +222,63 @@ class BusReadTest(unittest.TestCase):
                 break
         else:
             self.fail("DMA response missed the modeled PHI2 high phase")
-        self.assertLessEqual(high_tick, 23)
+        self.assertLessEqual(high_tick, 16)
         self.assertEqual(machine.driven, [(1, 0, 0, 6)])
+
+    def test_selected_read_after_controls_settle(self):
+        machine = ReadMachine(latency=5)
+        machine.run(5, 0, address=6)
+        machine.run(6, 1, mem_r=1, cs=1, address=6)
+        machine.run(25, 1, mem_r=0, cs=0, address=6)
+        machine.run(10, 0, address=6)
+        self.assertEqual(machine.requests, [])
+        self.assertEqual(machine.driven, [(1, 0, 0, 6)])
+        self.assertEqual(machine.directions, 0)
+
+    def test_read_pulse_ends_before_selection(self):
+        machine = ReadMachine(latency=5)
+        machine.run(5, 0, address=3)
+        machine.run(1, 1, address=3)
+        machine.run(30, 0, address=3)
+        self.assertEqual(machine.requests, [])
+        self.assertEqual(machine.driven, [])
+
+    def test_select_settles_after_read_strobe(self):
+        for address in (6, 7):
+            machine = ReadMachine(latency=0)
+            machine.run(31, 0, cs=1)
+            machine.run(7, 1, cs=1, address=0)
+            machine.run(24, 1, cs=0, address=address)
+            self.assertEqual(machine.driven, [(1, 0, 0, address)])
+            self.assertEqual(machine.directions, 0xff)
+            machine.run(10, 0)
+            self.assertEqual(machine.directions, 0)
+
+    def test_consecutive_reads_while_chip_select_stays_active(self):
+        machine = ReadMachine(latency=5)
+        machine.run(31, 0, address=2)
+        machine.run(31, 1, address=2)
+        machine.run(31, 0, address=6)
+        machine.run(31, 1, address=6)
+        machine.run(10, 0, address=6)
+        self.assertEqual(machine.requests, [])
+        self.assertEqual(machine.driven, [(1, 0, 0, 2), (1, 0, 0, 6)])
+        self.assertEqual(machine.directions, 0)
+
+    def test_packed_registers_are_independent(self):
+        machine = ReadMachine(latency=0)
+        machine.cache[3] = 0xFFA6FF05
+        machine.run(31, 0, address=6)
+        machine.run(31, 1, address=6)
+        machine.run(31, 0, address=7)
+        machine.run(31, 1, address=7)
+        machine.run(31, 0, address=6)
+        machine.cache[3] = 0xFFA6FF12
+        machine.run(31, 1, address=6)
+        machine.run(10, 0, address=6)
+        self.assertEqual(machine.driven,
+                         [(1, 0, 0, 5), (1, 0, 0, 0xA6), (1, 0, 0, 0x12)])
+        self.assertEqual(machine.directions, 0)
 
     def test_unselected_cycle_then_selected_read(self):
         machine = ReadMachine(latency=5)
@@ -145,11 +287,11 @@ class BusReadTest(unittest.TestCase):
         machine.run(31, 0, mem_r=1, address=7)
         machine.run(31, 1, address=2)
         machine.run(10, 0, address=2)
-        self.assertEqual(machine.requests, [0x20000108])
+        self.assertEqual(machine.requests, [])
         self.assertEqual(machine.driven, [(1, 0, 0, 2)])
 
     def test_late_dma_response_is_discarded(self):
-        machine = ReadMachine(latency=60)
+        machine = ReadMachine(latency=60, program="bus_read_dma_diagnostic")
         machine.run(5, 0)
         machine.run(25, 1, address=3)
         machine.run(100, 0, address=3)
@@ -164,12 +306,12 @@ class BusReadTest(unittest.TestCase):
         machine = ReadMachine(latency=5)
         machine.run(5, 0)
         for _ in range(100):
-            if machine.pc == machine.labels["read_ready"]:
+            if machine.pc == machine.labels["read_output"]:
                 break
             machine.run(1, 1, address=2)
         else:
             self.fail("DMA response was not received")
-        machine.run(2, 1, address=2)
+        machine.run(1, 1, address=2)
         machine.run(10, 0, mem_r=1, address=2)
         self.assertEqual(machine.driven, [])
         self.assertEqual(machine.directions, 0)

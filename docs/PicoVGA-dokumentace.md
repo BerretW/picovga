@@ -5,6 +5,12 @@ PicoVGA je textový VGA terminál pro počítač s procesorem 65C02 a deskou
 Waveshare RP2040-Zero. Hexadecimální čísla jsou v tomto dokumentu označena
 prefixem `$`.
 
+Pro **Olimex PICO2-XXL (RP2350B)** platí stejné adresy registrů, ale jiné
+zapojení a obsluha sběrnice; viz [popis portu](../README.md#pomocí-buildbat).
+Na tomto prototypu funguje základní zápis i zpětné čtení z 65C02.
+[Test pro BASIC](../examples/vga2350-rw.bas) ověřuje registr barvy a přímé
+čtení a zápis 16 znaků i jejich atributů. Není to měření maximální rychlosti.
+
 ## Stav a důležitá omezení
 
 - Terminál má 40 sloupců a 25 řádků, barvu textu a pozadí pro každou buňku,

@@ -14,9 +14,11 @@
 static inline bool bus_decode_write(uint32_t raw, uint8_t *data,
                                     uint8_t *register_id)
 {
-    const uint32_t required = (1u << BUS_RAW_MEM_R_BIT) |
-                              (1u << BUS_RAW_RESET_BIT) |
-                              (1u << BUS_RAW_PHI2_BIT);
+    uint32_t required = (1u << BUS_RAW_MEM_R_BIT) |
+                        (1u << BUS_RAW_PHI2_BIT);
+#ifndef PICOVGA_IGNORE_BUS_RESET
+    required |= (1u << BUS_RAW_RESET_BIT);
+#endif
     if ((raw & required) != required || (raw & (1u << BUS_RAW_CS_BIT))) {
         return false;
     }

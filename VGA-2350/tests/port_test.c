@@ -43,7 +43,11 @@ static void test_bus(void)
             assert(data == value && reg == (address & 7u));
             assert(!bus_decode_write(sample | (1u << BUS_RAW_CS_BIT), &data, &reg));
             assert(!bus_decode_write(sample & ~(1u << BUS_RAW_MEM_R_BIT), &data, &reg));
+#ifdef PICOVGA_IGNORE_BUS_RESET
+            assert(bus_decode_write(sample & ~(1u << BUS_RAW_RESET_BIT), &data, &reg));
+#else
             assert(!bus_decode_write(sample & ~(1u << BUS_RAW_RESET_BIT), &data, &reg));
+#endif
             assert(!bus_decode_write(sample & ~(1u << BUS_RAW_PHI2_BIT), &data, &reg));
         }
     }

@@ -146,7 +146,9 @@ Spusťte nejprve [stress-test.bas](../examples/stress-test.bas). Test provede 7 
 zápisů do VRAM, 7 000 zápisů do CRAM a 120 řádků scrollování. Samostatný
 [bus-test.bas](../examples/bus-test.bas) zapíše vizuální vzor do 16 buněk VRAM/CRAM
 na adresách 248–263. Neprovádí automatické zpětné čtení; to vyžaduje
-interpret BASICu s podporou `PEEK`.
+interpret BASICu s podporou `PEEK`. Na Olimex PICO2-XXL pro tuto kontrolu
+spusťte [vga2350-rw.bas](../examples/vga2350-rw.bas) a zaznamenejte výsledek
+`PASS` nebo první hlášenou neshodu.
 
 | Pokus | BASIC test | Start | Konec | Počet opakování | Chyba / reset / artefakt |
 |---|---|---|---|---:|---|

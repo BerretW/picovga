@@ -1,7 +1,7 @@
 # PicoVGA
 
 Experimentální VGA terminál pro počítač s procesorem **65C02**, postavený
-na desce **Waveshare RP2040-Zero**. PicoVGA přijímá příkazy po sběrnici
+pro **Waveshare RP2040-Zero** a **Olimex PICO2-XXL (RP2350B)**. PicoVGA přijímá příkazy po sběrnici
 počítače a vytváří barevný textový obraz pro VGA monitor.
 
 > **Projekt je experimentální.** Časování a elektrická bezpečnost
@@ -73,8 +73,8 @@ nového programu použijte v BASICu `NEW`.
 
 ## Sestavení na Windows
 
-Firmware PicoVGA cílí na desku `waveshare_rp2040_zero`; `busmon` cílí na
-`olimex_rp2350_xxl` (RP2350B). Používají Pico SDK 2.3.1, ARM GCC, CMake,
+Firmware PicoVGA má varianty pro `waveshare_rp2040_zero` a `olimex_rp2350_xxl`;
+`busmon` se standardně sestavuje pro Olimex. Používají Pico SDK 2.3.1, ARM GCC, CMake,
 Ninja a Visual Studio C++ Build Tools. SDK musí mít dostupné potřebné
 závislosti; projekt `busmon` například používá TinyUSB.
 
@@ -86,8 +86,7 @@ Spusťte z kořenového adresáře projektu v PowerShellu:
 .\build.bat
 ```
 
-Pro VGA zvolte `2` nebo `V`, pro monitor sběrnice `1` nebo `B`. Busmon se
-sestaví pro Olimex PICO2-XXL, VGA pro Waveshare RP2040 Zero. Skript má
+Pro VGA na Waveshare zvolte `2` nebo `V`, pro monitor sběrnice `1` nebo `B`. Skript má
 nastavené místní cesty `C:\pico-sdk-2.3.1` a
 `C:\arm-none-eabi\bin`; pokud používáte jiné, upravte je v
 [build.bat](build.bat). CMake a Ninja musí být v `PATH`.
@@ -99,16 +98,68 @@ všech tří bitů příslušného barevného kanálu. RP2350 běží na 252 MHz
 specifikací; stabilita přetaktování zatím nebyla ověřena.
 
 Při aktivním `/CS` a vysokém `PHI2` znamená `MEM_R=1` zápis, `MEM_R=0`
-čtení. Základní zápis byl ověřen na desce; čtení je experimentální.
+čtení. Na prototypu Olimex PICO2-XXL byl potvrzen základní zápis i zpětné čtení
+registrů z 65C02. Maximální rychlost ani spolehlivost při zátěži tím ověřeny nejsou.
 Datové GPIO se při vybraném čtení přepínají na výstup. Zapojení předpokládá
 převodník 74LVC4245A s `/OE` řízeným `/CS` a `DIR` signálem `MEM_R`.
+GAL obsahuje `PIN 18 = !MEMR` a rovnici `MEMR = PHI2 & RW`. Fyzický
+výstup, připojený na GP12, je tedy invertovaný: `MEM_R = !(PHI2 & RW)`.
+Při `PHI2=0` je 1, při čtení během `PHI2=1` je 0. `/CS` je odvozeno
+pouze z adresy. Běžné čtecí PIO používá impulz `MEM_R` přímo. Pokud při
+prvním vzorku ještě není aktivní `/CS`, opakuje vzorkování během téhož
+impulzu. Adresu bere ze vzorku, ve kterém jsou aktivní oba signály.
+Zápisové PIO nadále používá `PHI2`.
+
+Pro diagnostiku lze sestavit `PICOVGA_IGNORE_BUS_RESET=ON`: vstup `/RESET`
+se pak ignoruje i při dekódování zápisů. Na obrazovce je `BUS RESET IGNORED`.
+Jde o dočasný testovací režim, nikoliv vypnutí resetu samotného RP2350.
+Při testu na desce s tímto režimem zápis 5 do `$C0F6` a následné čtení
+vrátily 5 bez pozorovaného restartu. Příčina předchozího restartu zatím
+není potvrzena; funkce externího resetu nebyla samostatně otestována.
 
 Před testováním čtení ověřte osciloskopem, že se datové GPIO včas uvolní při
 konci `PHI2` a změně směru převodníku; jinak hrozí kolize na sběrnici. Zkuste
-nejprve pomalé krokování, teprve poté vyšší frekvence. Když PIO rozpozná
-konec fáze před DMA odpovědí, odpověď zahodí; rychlost a stabilita čtení
-nejsou ověřené. Výsledek `$C0` při čtení registru na 4 MHz byl hlášen i
-po funkčním zápisu; zkrácení čtecí cesty zatím nebylo ověřeno na desce.
+nejprve pomalé krokování, teprve poté vyšší frekvence. Na 4 MHz diagnostika
+prokázala, že pevná odpověď 5 došla procesoru, ale čtení přes DMA vracelo
+192. Současná experimentální verze používá místo DMA čtyři přímo adresovatelné
+registry RX FIFO PIO, v každém dvě hodnoty. Firmware je aktualizuje při změně
+registrů; PIO z nich čte po aktivaci `MEM_R`. Základní čtení hodnoty 5 bylo
+ověřeno s ignorovaným externím resetem. Verze vyžaduje stabilní adresu a `/CS`
+při vzorkování; její časování a další hodnoty zatím ověřeny nejsou.
+Volba CMake `PICOVGA_READ_DIAGNOSTIC=ON` sestaví pouze diagnostický firmware:
+bez DMA vrací při každém vybraném čtení pevnou hodnotu 5 místo registru.
+Zápis zůstává zachován, čtení registrů a posun VRAM v tomto režimu nefungují.
+Na posledním řádku `SAMP` indikuje čtení rozpoznané přibližně 20 ns po PHI2,
+`OUT` povolení výstupu a `LATE` pozdější zachycení vybraného čtení
+zápisovým PIO automatem. Indikace jsou trvalé do restartu.
+
+Při testu na PICO2-XXL a procesoru 4 MHz vrátil `PEEK($C0F6)` hodnotu
+192. První diagnostický firmware kontroloval `MEM_R` a `/CS` ihned po
+náběhu PHI2: zobrazil `EARLY=0 OUT=0 LATE=1` a také vrátil 192. Po
+odložení kontroly přibližně o 40 ns zobrazil `SAMP=1 OUT=1 LATE=1` a
+vrátil pevnou diagnostickou hodnotu 5. To ukazuje, že dřívější kontrola
+čtení nerozpoznala; samotný test neurčuje, který ze signálů se ustálil
+později.
+
+Předchozí DMA cesta kontrolovala řízení po začátku PHI2; později byla
+upravena na spouštění impulzem `MEM_R`. Obě varianty na desce vracely 192.
+
+První DMA diagnostika ukázala `DMA=0 REG6=0 ERR=0 LATE=1 C=05`.
+Rozšířená diagnostika ukázala `SEL=1 A=1 D=1 R6=1 ERR=0 L=1 C=05`:
+DMA tedy dokončila přenos ze správného registru bez hlášené chyby.
+Následně `OUT=1 A=1 D=1 R6=1 ERR=0 L=1 C=05` potvrdilo i provedení
+PIO instrukce povolující výstup; čas příchodu dat k procesoru není známý.
+Diagnostika `/MEMR` cesty nejprve ukázala `OUT=1 A=1 D=1 R6=0 ERR=0 L=1 C=05`.
+Upřesněná diagnostika pak ukázala `I=6 B=1`: DMA četla správný registr;
+předchozí ukazatel `R6` nezaznamenal každý přenos spolehlivě.
+Volba `PICOVGA_DMA_DIAGNOSTIC=ON` nyní sestaví variantu s ukazateli na
+posledním řádku: povolení datových výstupů (`OUT`), dokončení adresového (`A`) a datového
+(`D`) DMA kanálu, index poslední DMA adresy (`I`), shoda základu tabulky (`B`), chyba DMA (`ERR`),
+pozdější záchyt čtení (`L`) a hodnota registru barvy v hex (`C`). `I`, `B`
+a `C` zobrazují poslední zachycenou hodnotu; ostatní ukazatele zůstávají do
+restartu. Diagnostický příznak `OUT` se nastavuje
+bezprostředně po povolení výstupu, samotnou odpověď tedy nezdržuje.
+
 Automatický posun adresy při čtení VRAM může selhat při ztraceném nebo rychle
 opakovaném čtení. Zpracovávají se pouze A0–A2; A3–A5 nerozšiřují sadu
 registrů. Při zahlcení mohou být zápisy ztraceny. Ověřte také 3,3V úrovně.
@@ -128,6 +179,20 @@ Výstupem je `build-VGA-2040-waveshare_rp2040_zero\pet_vga.uf2`. Firmware se
 sestavuje s nastavením `copy_to_ram`.
 
 ## Testování
+
+**Olimex PICO2-XXL:** s běžným firmwarem (bez diagnostických režimů)
+zadejte v BASICu `NEW`, vložte [vga2350-rw.bas](examples/vga2350-rw.bas) a spusťte
+`RUN`. Test zapíše a přečte hodnoty 85 a 170 v registru barvy `$C0F6` a vrátí
+původní barvu. Pak přepíše buňky 248–263 ve VRAM (znaky A–P) i CRAM
+(atributy 16–31). Obě paměti přečte postupně přes `$C0F3`, takže kontroluje
+i automatický posun adresy přes hranici 255/256. Úspěch oznámí
+`PASS: COLOR, VRAM, CRAM`; při první neshodě vypíše `FAIL`, očekávanou
+a přečtenou hodnotu a u paměti také číslo buňky, počáteční a následný stav
+adresních registrů (dolní a horní bajt včetně volby banky) a hodnotu `$C0F7`.
+Při prvním testu na prototypu prošel registr barvy, ale hned první čtení
+VRAM na adrese 248 vrátilo 5 místo 65. K ověření CRAM se test nedostal.
+Test používá desetinné
+adresy a vyžaduje `PEEK` i `POKE`.
 
 [bus-test.bas](examples/bus-test.bas) zapisuje testovací vzor do 16 buněk VRAM a CRAM
 (adresy 248–263) pro vizuální kontrolu. Buňky přepisuje; automatické zpětné
@@ -214,8 +279,9 @@ ověřte, že všechny signály mají bezpečnou úroveň 3,3 V pro GPIO RP2350.
 ## Známá omezení
 
 - RP2040 běží na **252 MHz**, tedy nad specifikací; stabilita není zaručena.
-- Čtení registrů je experimentální; zvláště automatický posun při čtení
-  `$C0F3` potřebuje další ověření.
+- Na RP2350 funguje základní čtení registrů; spolehlivost automatického
+  posunu při rychlém opakovaném čtení `$C0F3` zůstává neověřená.
+  Stav čtení na RP2040 se tím nemění.
 - Bit `READY` je zatím trvale nastavený a není potvrzením přijetí zápisu.
 - Maximální bezpečná rychlost sběrnice a rezerva mezi změnou směru převodníku
   a uvolněním datových pinů dosud nebyly změřeny. Nastavení 4 mA na GPIO není

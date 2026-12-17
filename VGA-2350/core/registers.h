@@ -37,6 +37,8 @@ void registers_set_status(uint32_t status);
 void registers_set_frame_status(uint16_t next_line);
 void registers_poll_vram_dma_increment(int dma_channel);
 volatile uint32_t *registers_read_table(void);
+void registers_enable_pio_read_cache(void);
+void registers_advance_vram_read(void);
 
 uint8_t registers_get_cursor_x(void);
 uint8_t registers_get_cursor_y(void);
