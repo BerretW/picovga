@@ -6,7 +6,7 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 
 > **Projekt je experimentální.** Časování a elektrická bezpečnost
 > obousměrné sběrnice dosud nejsou plně ověřené. Před vlastním zapojením
-> si přečtěte [důležitá omezení](PicoVGA-dokumentace.md#stav-a-důležitá-omezení)
+> si přečtěte [důležitá omezení](docs/PicoVGA-dokumentace.md#stav-a-důležitá-omezení)
 > a ověřte napěťové úrovně i časování na svém hardwaru.
 
 ## Funkce
@@ -28,8 +28,7 @@ režim, HDMI a zvuk nejsou zatím implementovány.
 ## Dokumentace
 
 Podrobný popis registrů, řídicích kódů, barev, zapojení, příkladů a kompletní
-mapy grafických znaků je v [dokumentaci PicoVGA](PicoVGA-dokumentace.md).
-Pro tisk je k dispozici [příručka pro vývoj aplikací (PDF)](docs/PicoVGA-aplikacni-prirucka.pdf).
+mapy grafických znaků je v [dokumentaci PicoVGA](docs/PicoVGA-dokumentace.md).
 
 ## Hardware
 
@@ -93,6 +92,19 @@ nastavené místní cesty `C:\pico-sdk-2.3.1` a
 `C:\arm-none-eabi\bin`; pokud používáte jiné, upravte je v
 [build.bat](build.bat). CMake a Ninja musí být v `PATH`.
 
+Pro experimentální port VGA na Olimex PICO2-XXL zvolte `4` nebo `P`.
+Používá GP32–34 pro R, GP35–37 pro G, GP38–40 pro B, GP41 pro HSYNC a
+GP42 pro VSYNC. Původních osm barev se převádí na plnou nebo nulovou úroveň
+všech tří bitů příslušného barevného kanálu. RP2350 běží na 252 MHz, nad
+specifikací; stabilita přetaktování zatím nebyla ověřena.
+
+Port zatím přijímá pouze zápisy 65C02: při aktivním `/CS` a vysokém `PHI2`
+znamená `MEM_R=1` zápis, `MEM_R=0` čtení. **Čtení z registrů není
+implementováno**, datové GPIO zůstávají trvale vstupy. Zpracovávají se pouze
+A0–A2; A3–A5 nerozšiřují sadu registrů. Časování, zapojení, VGA výstup a
+zachytávání sběrnice dosud nebyly ověřeny na hardwaru; při zahlcení mohou být
+zápisy ztraceny. Před připojením ověřte 3,3V úrovně i převodník sběrnice.
+
 ### Přímo přes CMake
 
 V příkazovém řádku s inicializovaným prostředím Visual Studio C++ Build Tools
@@ -100,16 +112,16 @@ upravte následující příklad podle umístění SDK a překladače:
 
 ```bat
 set "PICO_SDK_PATH=C:\pico-sdk-2.3.1"
-cmake -S VGA -B build-VGA-waveshare_rp2040_zero -G Ninja -DPICO_BOARD=waveshare_rp2040_zero "-DPICO_TOOLCHAIN_PATH=C:\arm-none-eabi\bin"
-cmake --build build-VGA-waveshare_rp2040_zero
+cmake -S VGA-2040 -B build-VGA-2040-waveshare_rp2040_zero -G Ninja -DPICO_BOARD=waveshare_rp2040_zero "-DPICO_TOOLCHAIN_PATH=C:\arm-none-eabi\bin"
+cmake --build build-VGA-2040-waveshare_rp2040_zero
 ```
 
-Výstupem je `build-VGA-waveshare_rp2040_zero\pet_vga.uf2`. Firmware se
+Výstupem je `build-VGA-2040-waveshare_rp2040_zero\pet_vga.uf2`. Firmware se
 sestavuje s nastavením `copy_to_ram`.
 
 ## Testování
 
-[bus-test.bas](bus-test.bas) zapisuje testovací vzor do 16 buněk VRAM a CRAM
+[bus-test.bas](examples/bus-test.bas) zapisuje testovací vzor do 16 buněk VRAM a CRAM
 (adresy 248–263) pro vizuální kontrolu. Buňky přepisuje; automatické zpětné
 čtení zatím neobsahuje: předchozí varianta s `PEEK` a složenými příkazy
 vyvolala v použitém BASICu syntaktické chyby.
@@ -117,7 +129,7 @@ vyvolala v použitém BASICu syntaktické chyby.
 Pro záznam měření při zátěži použijte
 [protokol osciloskopu a multimetru](docs/HARDWARE_STRESS_TEST_FORM.md).
 
-[stress-test.bas](stress-test.bas) provádí 7 000 zápisů do VRAM, 7 000 zápisů
+[stress-test.bas](examples/stress-test.bas) provádí 7 000 zápisů do VRAM, 7 000 zápisů
 do CRAM a 120 řádků scrollování; na konci zobrazí sedm barevných srdcí.
 Test byl úspěšně spuštěn na prototypu. Jeho dokončení neověřuje zpětným
 čtením každý zápis ani neměří rychlost.
@@ -126,20 +138,20 @@ Na prototypu proběhly také vizuální a zátěžové testy v assembleru. Přes
 rychlost, dlouhodobá spolehlivost a čtení při zátěži zatím nejsou
 prokázány.
 
-[galaxian-test.bas](galaxian-test.bas) je vizuální zátěžový test
+[galaxian-test.bas](examples/galaxian-test.bas) je vizuální zátěžový test
 nahrávatelného znaku a až 16 vícebarevných spritů na stejných řádcích. Počet
 se nastavuje na řádku 5; začíná jedním spritem. Používá
 stejnou základní adresu `$C0F0` jako ostatní příklady. Nové
 funkce a časová rezerva dosud nebyly ověřeny na skutečné desce; test není
 hra ani automatické ověření zápisů. Postup měření je v
-[dokumentaci](PicoVGA-dokumentace.md#měření-doby-vykreslení).
+[dokumentaci](docs/PicoVGA-dokumentace.md#měření-doby-vykreslení).
 
 Regresní test rendereru a příkazů lze spustit v příkazovém řádku
 s inicializovaným prostředím Visual Studio C++ Build Tools:
 
 ```bat
-cd build-VGA-waveshare_rp2040_zero
-cl /nologo /std:c11 /W4 /WX /Fe:graphics_test.exe ..\VGA\tests\graphics_test.c ..\VGA\core\sprites.c ..\VGA\core\video_memory.c ..\VGA\graphics\renderer.c
+cd build-VGA-2040-waveshare_rp2040_zero
+cl /nologo /std:c11 /W4 /WX /Fe:graphics_test.exe ..\VGA-2040\tests\graphics_test.c ..\VGA-2040\core\sprites.c ..\VGA-2040\core\video_memory.c ..\VGA-2040\graphics\renderer.c
 graphics_test.exe
 ```
 
@@ -149,25 +161,26 @@ Jde o hostitelský test; neověřuje VGA, PIO, DMA ani časování sběrnice.
 
 | Cesta | Obsah |
 |---|---|
-| [VGA/](VGA/) | Zdrojový kód VGA firmwaru a znaková sada |
-| [VGA/hardware/](VGA/hardware/) | Inicializace desky, sběrnice, VGA a stavové LED |
-| [VGA/core/](VGA/core/) | Registry, videopaměť, terminál a sprity |
-| [VGA/graphics/](VGA/graphics/) | Sestavení obrazových řádků |
-| [VGA/config/](VGA/config/) | Konfigurace desky a parametrů obrazu |
-| [VGA/boards/](VGA/boards/) | Konkrétní hardwarové profily |
+| [VGA-2040/](VGA-2040/) | Zdrojový kód VGA firmwaru pro RP2040 a znaková sada |
+| [VGA-2350/](VGA-2350/) | Experimentální port pro Olimex PICO2-XXL |
+| [VGA-2040/hardware/](VGA-2040/hardware/) | Inicializace desky, sběrnice, VGA a stavové LED |
+| [VGA-2040/core/](VGA-2040/core/) | Registry, videopaměť, terminál a sprity |
+| [VGA-2040/graphics/](VGA-2040/graphics/) | Sestavení obrazových řádků |
+| [VGA-2040/config/](VGA-2040/config/) | Konfigurace desky a parametrů obrazu |
+| [VGA-2040/boards/](VGA-2040/boards/) | Konkrétní hardwarové profily |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Přehled modulu a toku dat |
 | [docs/HARDWARE_PROFILES.md](docs/HARDWARE_PROFILES.md) | Hardwarové profily a PIO omezení |
 | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) | Potenciální rizika bez změny firmwaru |
 | [busmon/](busmon/) | Samostatný monitor zápisů 65C02 přes USB |
-| [PicoVGA-dokumentace.md](PicoVGA-dokumentace.md) | Podrobná dokumentace a mapa znaků |
-| [bus-test.bas](bus-test.bas) | BASIC test zápisu a vizuální kontrola VRAM/CRAM |
-| [stress-test.bas](stress-test.bas) | BASIC test zápisu a scrollování |
-| [bas.bas](bas.bas) | Další BASIC test VGA |
+| [PicoVGA-dokumentace.md](docs/PicoVGA-dokumentace.md) | Podrobná dokumentace a mapa znaků |
+| [bus-test.bas](examples/bus-test.bas) | BASIC test zápisu a vizuální kontrola VRAM/CRAM |
+| [stress-test.bas](examples/stress-test.bas) | BASIC test zápisu a scrollování |
+| [bas.bas](examples/bas.bas) | Další BASIC test VGA |
 | [build.bat](build.bat) | Interaktivní sestavení VGA nebo monitoru sběrnice |
 
 `busmon` je **jiný firmware**, nikoli funkce spuštěná současně s PicoVGA.
 Pro zapojení sběrnice s deskou Olimex PICO2-XXL monitor používá toto mapování
-(piny desky jsou uvedeny ve [schématu výrobce](RP2350-PICO2-XXL_Rev_C.pdf)):
+(piny desky jsou uvedeny ve [schématu výrobce](docs/RP2350-PICO2-XXL_Rev_C.pdf)):
 
 | GPIO | Signál busmon |
 |---|---|
@@ -181,8 +194,8 @@ Pro zapojení sběrnice s deskou Olimex PICO2-XXL monitor používá toto mapov�
 Monitor vzorkuje všechny cykly po náběžné hraně `PHI2`; režim 1 navíc
 vyžaduje aktivní `/CS`, režim 2 zobrazuje všechny cykly. Výpis obsahuje
 všechny uvedené signály včetně `/RESET`. Režim `w` sleduje změny při
-pomalém krokování a `s` vypíše okamžitý stav. Bez signálu `/MEM_W` nelze
-automaticky označit každý cyklus jako zápis; zobrazuje se stav `/MEM_R`.
+pomalém krokování a `s` vypíše okamžitý stav. Monitor uvádí stav `MEM_R`;
+podle zapojení znamená při aktivním `PHI2` hodnota 1 zápis a 0 čtení.
 
 USB výpis ani pozorování resetu negarantují zachycení všech změn při vysoké
 rychlosti; při zahlcení mohou být cykly ztraceny. Časování a zapojení je

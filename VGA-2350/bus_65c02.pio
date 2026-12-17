@@ -1,0 +1,11 @@
+.program bus_write
+; GP12 = MEM_R (0 read, 1 write), GP13 = /CS, GP14 = /RESET,
+; GP15 = PHI2, GP16..23 = D0..D7, GP26..31 = A0..A5.
+.wrap_target
+wait_cycle:
+    wait 0 gpio 15
+    wait 1 gpio 15
+    nop [9]                 ; 10 taktu pri 252 MHz, priblizne 40 ns
+    jmp pin, wait_cycle
+    in pins, 20
+.wrap

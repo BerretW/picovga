@@ -5,8 +5,9 @@ setlocal EnableDelayedExpansion
 echo.
 echo Select project to build:
 echo   [1 or B] busmon
-echo   [2 or V] VGA
+echo   [2 or V] VGA-2040 (Waveshare RP2040 Zero)
 echo   [3 or A] ACIA (6551 USB)
+echo   [4 or P] VGA-2350 (Olimex PICO2-XXL)
 set "PROJECT_CHOICE="
 set /p "PROJECT_CHOICE=Choice (then press Enter): "
 if not defined PROJECT_CHOICE (
@@ -19,7 +20,9 @@ if /i "!PROJECT_CHOICE!"=="2" goto :select_vga
 if /i "!PROJECT_CHOICE!"=="V" goto :select_vga
 if /i "!PROJECT_CHOICE!"=="3" goto :select_acia
 if /i "!PROJECT_CHOICE!"=="A" goto :select_acia
-echo Invalid choice. Enter 1, 2, 3, B, V or A.
+if /i "!PROJECT_CHOICE!"=="4" goto :select_vga_2350
+if /i "!PROJECT_CHOICE!"=="P" goto :select_vga_2350
+echo Invalid choice. Enter 1, 2, 3, 4, B, V, A or P.
 goto :select_project
 
 :select_busmon
@@ -28,13 +31,18 @@ set "PICO_BOARD=olimex_rp2350_xxl"
 goto :project_selected
 
 :select_vga
-set "PROJECT_NAME=VGA"
+set "PROJECT_NAME=VGA-2040"
 set "PICO_BOARD=waveshare_rp2040_zero"
 goto :project_selected
 
 :select_acia
 set "PROJECT_NAME=ACIA"
 set "PICO_BOARD=waveshare_rp2040_zero"
+goto :project_selected
+
+:select_vga_2350
+set "PROJECT_NAME=VGA-2350"
+set "PICO_BOARD=olimex_rp2350_xxl"
 
 :project_selected
 set "PICO_SDK_PATH=C:\pico-sdk-2.3.1"

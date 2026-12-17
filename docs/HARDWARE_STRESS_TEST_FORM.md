@@ -1,7 +1,7 @@
 # PicoVGA: protokol měření při stress testu
 
 Formulář pro zaznamenání měření na sestavě RP2040-Zero + 65C02 během běhu
-[stress-test.bas](../stress-test.bas) a doplňkového [bus-test.bas](../bus-test.bas).
+[stress-test.bas](../examples/stress-test.bas) a doplňkového [bus-test.bas](../examples/bus-test.bas).
 Nenahrazuje schéma, datasheety součástek ani bezpečnostní kontrolu zapojení.
 
 > **Bezpečnost:** Před měřením ověřte konkrétní zapojení a místa sond podle
@@ -142,9 +142,9 @@ garantované limity ani náhrada specifikace monitoru.
 
 ## 6. Průběh testu a výsledek
 
-Spusťte nejprve [stress-test.bas](../stress-test.bas). Test provede 7 000
+Spusťte nejprve [stress-test.bas](../examples/stress-test.bas). Test provede 7 000
 zápisů do VRAM, 7 000 zápisů do CRAM a 120 řádků scrollování. Samostatný
-[bus-test.bas](../bus-test.bas) zapíše vizuální vzor do 16 buněk VRAM/CRAM
+[bus-test.bas](../examples/bus-test.bas) zapíše vizuální vzor do 16 buněk VRAM/CRAM
 na adresách 248–263. Neprovádí automatické zpětné čtení; to vyžaduje
 interpret BASICu s podporou `PEEK`.
 

@@ -1,0 +1,137 @@
+#include "renderer.h"
+
+#include <string.h>
+
+#include "../config/video_config.h"
+#include "../core/registers.h"
+#include "../core/sprites.h"
+#include "../core/video_memory.h"
+#include "../font8x8.h"
+
+static const uint32_t nibble_fg_mask[16] = {
+    0x000u, 0x200u, 0x040u, 0x240u,
+    0x008u, 0x208u, 0x048u, 0x248u,
+    0x001u, 0x201u, 0x041u, 0x241u,
+    0x009u, 0x209u, 0x049u, 0x249u
+};
+
+static const uint32_t nibble_bg_mask[16] = {
+    0x249u, 0x049u, 0x209u, 0x009u,
+    0x241u, 0x041u, 0x201u, 0x001u,
+    0x248u, 0x048u, 0x208u, 0x008u,
+    0x240u, 0x040u, 0x200u, 0x000u
+};
+
+static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
+                                    uint32_t mask, uint32_t pixels)
+{
+    if (x >= LOGICAL_WIDTH) return;
+    uint32_t shift = (x & 0x07u) * 3u;
+    uint32_t *word = &buffer[x >> 3];
+    uint32_t first_mask = (mask << shift) & 0xFFFFFFu;
+    *word = (*word & ~first_mask) | ((pixels << shift) & first_mask);
+    if (shift != 0u && x + 8u < LOGICAL_WIDTH) {
+        uint32_t second_mask = mask >> (24u - shift);
+        word[1] = (word[1] & ~second_mask) |
+                  ((pixels >> (24u - shift)) & second_mask);
+    }
+}
+
+static void render_sprites(uint16_t vga_line, uint32_t *buffer)
+{
+    if (vga_line >= VGA_HEIGHT) return;
+
+    uint16_t sprite_y = vga_line >> 1;
+    const volatile uint32_t *configs = sprites_get_configs();
+    for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
+        uint32_t config = configs[id];
+        if ((config & SPRITE_ENABLED) == 0u) continue;
+
+        uint16_t x = config & SPRITE_X_MASK;
+        uint16_t y = (config >> SPRITE_Y_SHIFT) & 0xFFu;
+        uint16_t row = sprite_y - y;
+        if (sprite_y < y || row >= SPRITE_SIZE) continue;
+
+        uint8_t bank = (config & SPRITE_BANK) != 0u;
+        const volatile SpriteSpan *spans =
+            sprites_get_row(id, bank, (uint8_t)row);
+        for (uint8_t half = 0; half < 2u; half++) {
+            uint32_t mask = spans[half].mask;
+            uint32_t pixels = spans[half].pixels;
+            sprite_draw_eight(buffer, x + half * 8u, mask, pixels);
+        }
+    }
+}
+
+void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
+{
+    if (vga_line >= VGA_HEIGHT) {
+        memset(buffer, 0, TEXT_COLUMNS * sizeof(*buffer));
+        render_sprites(vga_line, buffer);
+        return;
+    }
+
+    if (vga_line < VGA_ACTIVE_TOP_BORDER ||
+        vga_line >= VGA_HEIGHT - VGA_ACTIVE_BOTTOM_BORDER) {
+        uint32_t background =
+            (registers_get_color() >> 4) & 0x07u;
+        uint32_t background_half = 0x249u * background;
+        uint32_t background_word =
+            background_half | (background_half << 12);
+        for (uint8_t i = 0; i < TEXT_COLUMNS; i++) {
+            buffer[i] = background_word;
+        }
+        render_sprites(vga_line, buffer);
+        return;
+    }
+
+    uint16_t text_line = vga_line - VGA_ACTIVE_TOP_BORDER;
+    uint8_t row = (uint8_t)(text_line >> 4);
+    uint8_t glyph_y = (text_line >> 1) & 0x07u;
+
+    uint32_t frame_count = registers_get_frame_count();
+    bool cursor_visible =
+        (registers_get_control() & 0x01u) &&
+        (row == registers_get_cursor_y()) &&
+        ((frame_count & 0x10u) != 0u);
+    uint8_t cursor_x = registers_get_cursor_x();
+    uint8_t *character_row = video_memory_character_row(row);
+    uint8_t *attribute_row = video_memory_attribute_row(row);
+    const GlyphMemory *glyphs = video_memory_glyphs();
+
+    for (uint8_t x = 0; x < TEXT_COLUMNS; x++) {
+        uint8_t character = character_row[x];
+        uint8_t attribute = attribute_row[x];
+        uint8_t bits;
+
+        uint8_t selection = glyphs->selection[character];
+        if (selection & 0x80u) {
+            bits = glyphs->bitmap[character][selection & 1u][glyph_y];
+        } else if (character >= 0xA0u) {
+            bits = font8x8_petscii[character - 0xA0u][glyph_y];
+        } else if (character >= 0x20u && character <= 0x7Fu) {
+            bits = font8x8[character - 0x20u][glyph_y];
+        } else {
+            bits = 0x00u;
+        }
+
+        if (((attribute & 0x08u) != 0u) ^
+            (cursor_visible && x == cursor_x)) {
+            bits = (uint8_t)~bits;
+        }
+
+        uint32_t foreground = attribute & 0x07u;
+        uint32_t background = (attribute >> 4) & 0x07u;
+        uint8_t high_nibble = bits >> 4;
+        uint8_t low_nibble = bits & 0x0Fu;
+        uint32_t high =
+            nibble_fg_mask[high_nibble] * foreground +
+            nibble_bg_mask[high_nibble] * background;
+        uint32_t low =
+            nibble_fg_mask[low_nibble] * foreground +
+            nibble_bg_mask[low_nibble] * background;
+        buffer[x] = high | (low << 12);
+    }
+
+    render_sprites(vga_line, buffer);
+}

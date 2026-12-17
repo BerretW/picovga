@@ -1,6 +1,6 @@
 # PicoVGA: dokumentace firmwaru
 
-Dokumentace odpovídá zdrojovým souborům v adresáři [VGA](VGA/).
+Dokumentace odpovídá zdrojovým souborům v adresáři [VGA-2040](../VGA-2040/).
 PicoVGA je textový VGA terminál pro počítač s procesorem 65C02 a deskou
 Waveshare RP2040-Zero. Hexadecimální čísla jsou v tomto dokumentu označena
 prefixem `$`.
@@ -363,7 +363,7 @@ příkazu, ale není synchronizované s celým snímkem; rychlé opakované změ
 mohou kolidovat s vykreslováním. Změna definice ovlivní všechny buňky
 s daným kódem.
 
-Například řádky 20–50 v [galaxian-test.bas](galaxian-test.bas) nahrají
+Například řádky 20–50 v [galaxian-test.bas](../examples/galaxian-test.bas) nahrají
 vlastní znak s kódem 1 a zapíší jej do buňky `X=20`, `Y=12` přes VRAM.
 Zápis znaku přes terminál by kód 1 místo zobrazení ignoroval.
 
@@ -377,8 +377,8 @@ Počet 16 je softwarový limit, nikoli ověřená záruka 60 Hz. Pro měření l
 v samostatném diagnostickém sestavení nastavit volný GPIO, například:
 
 ```bat
-cmake -S VGA -B build-VGA-waveshare_rp2040_zero -DPICOVGA_RENDER_PROFILE_PIN=17
-cmake --build build-VGA-waveshare_rp2040_zero
+cmake -S VGA-2040 -B build-VGA-2040-waveshare_rp2040_zero -DPICOVGA_RENDER_PROFILE_PIN=17
+cmake --build build-VGA-2040-waveshare_rp2040_zero
 ```
 
 Použijte stejnou konfiguraci SDK a překladače jako při běžném sestavení.
@@ -391,7 +391,7 @@ hodnotou ještě nezaručuje splnění všech termínů DMA ani správný obraz.
 Diagnostika sama přidává malou režii. Impulsy nejsou ve výchozím sestavení.
 Pro jejich vypnutí nastavte `-DPICOVGA_RENDER_PROFILE_PIN=` a sestavte znovu.
 
-[galaxian-test.bas](galaxian-test.bas) používá základní adresu `$C0F0`
+[galaxian-test.bas](../examples/galaxian-test.bas) používá základní adresu `$C0F0`
 a zobrazuje jednu vlastní dlaždici a až 16 neprůhledných
 vícebarevných spritů na stejných řádcích. Počet spritů `N` se nastavuje na
 řádku 5; program nejprve skryje dříve nastavené sprity. Začněte s `N=1`
@@ -460,7 +460,7 @@ $7x  p  q  r  s  t  u  v  w  x  y  z  {  |  }  ~  blok
 Sloupec „řádky“ uvádí přesný obraz znaku jako osm hexadecimálních bajtů shora
 dolů. V každém bajtu je bit 7 vlevo, bit 0 vpravo; 1 znamená barvu textu,
 0 barvu pozadí. Při inverzi se jejich význam obrátí. Názvy jsou orientační;
-vždy rozhoduje bitmapa ve [font8x8.h](VGA/font8x8.h). HL/HP/DL/DP znamená
+vždy rozhoduje bitmapa ve [font8x8.h](../VGA-2040/font8x8.h). HL/HP/DL/DP znamená
 horní levý / horní pravý / dolní levý / dolní pravý.
 
 | Hex | Dec | Řádky bitmapy | Popis |
@@ -641,7 +641,7 @@ Program zapíše 30 znaků pod sebe, a tím překročí výšku 25 řádků.
 
 ## Sestavení a nahrání
 
-Soubor [build.bat](build.bat) používá aktuálně tyto cesty:
+Soubor [build.bat](../build.bat) používá aktuálně tyto cesty:
 
 - Pico SDK: `C:\pico-sdk-2.3.1`
 - ARM GCC: `C:\arm-none-eabi\bin`
@@ -655,7 +655,7 @@ V PowerShellu v kořenovém adresáři projektu:
 ```
 
 Zvolte `2` nebo `V` a potvrďte Enterem. Výsledkem je
-`build-VGA-waveshare_rp2040_zero\pet_vga.uf2`. Pokud SDK, překladač nebo
+`build-VGA-2040-waveshare_rp2040_zero\pet_vga.uf2`. Pokud SDK, překladač nebo
 nástroje máte jinde, upravte cesty ve skriptu.
 
 Pro nahrání připojte desku v režimu BOOTSEL a zkopírujte soubor UF2 na
@@ -665,17 +665,17 @@ zobrazený disk RP2040. Po restartu by se měl objevit úvodní text.
 
 | Soubor | Obsah |
 |---|---|
-| [main.c](VGA/main.c) | Inicializace a spuštění obou jader |
-| [registers.c](VGA/core/registers.c) | Registry a stav video paměti |
-| [terminal.c](VGA/core/terminal.c) | Terminálové a řídicí kódy |
-| [video_memory.c](VGA/core/video_memory.c) | VRAM, CRAM a nahrávatelné znaky |
-| [sprites.c](VGA/core/sprites.c) | Příjem grafických příkazů a data spritů |
-| [renderer.c](VGA/graphics/renderer.c) | Sestavení řádku textu a spritů |
-| [vga.c](VGA/hardware/vga.c) | VGA PIO a DMA, volitelné měření rendereru |
-| [bus.c](VGA/hardware/bus.c) | Inicializace a obsluha sběrnice, reset |
-| [status_led.c](VGA/hardware/status_led.c) | PWM a DMA stavové LED |
-| [font8x8.h](VGA/font8x8.h) | Bitmapy ASCII a grafických znaků |
-| [vga.pio](VGA/vga.pio) | VGA synchronizace a výstup RGB |
-| [bus_65c02.pio](VGA/bus_65c02.pio) | PIO programy pro čtení a zápis sběrnice |
-| [CMakeLists.txt](VGA/CMakeLists.txt) | Sestavení VGA firmwaru |
-| [build.bat](build.bat) | Výběr a sestavení projektů VGA, busmon nebo ACIA |
+| [main.c](../VGA-2040/main.c) | Inicializace a spuštění obou jader |
+| [registers.c](../VGA-2040/core/registers.c) | Registry a stav video paměti |
+| [terminal.c](../VGA-2040/core/terminal.c) | Terminálové a řídicí kódy |
+| [video_memory.c](../VGA-2040/core/video_memory.c) | VRAM, CRAM a nahrávatelné znaky |
+| [sprites.c](../VGA-2040/core/sprites.c) | Příjem grafických příkazů a data spritů |
+| [renderer.c](../VGA-2040/graphics/renderer.c) | Sestavení řádku textu a spritů |
+| [vga.c](../VGA-2040/hardware/vga.c) | VGA PIO a DMA, volitelné měření rendereru |
+| [bus.c](../VGA-2040/hardware/bus.c) | Inicializace a obsluha sběrnice, reset |
+| [status_led.c](../VGA-2040/hardware/status_led.c) | PWM a DMA stavové LED |
+| [font8x8.h](../VGA-2040/font8x8.h) | Bitmapy ASCII a grafických znaků |
+| [vga.pio](../VGA-2040/vga.pio) | VGA synchronizace a výstup RGB |
+| [bus_65c02.pio](../VGA-2040/bus_65c02.pio) | PIO programy pro čtení a zápis sběrnice |
+| [CMakeLists.txt](../VGA-2040/CMakeLists.txt) | Sestavení VGA firmwaru |
+| [build.bat](../build.bat) | Výběr a sestavení projektů VGA, busmon nebo ACIA |
