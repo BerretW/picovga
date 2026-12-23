@@ -73,3 +73,33 @@ pixel_loop:
     mov pins, null          ; zatemni RGB behem okraju
     out null, 9             ; 320 pixelu neni delitelnych tremi
 .wrap
+
+.program vga_rgb_layers
+; Header: width-1, VSYNC anchor, hires. Both loops use a 50.4 MHz SM.
+.wrap_target
+layers_header:
+    out x, 10
+    out y, 1
+    jmp !y read_width
+    wait 0 gpio PIN_VGA_VSYNC
+    wait 1 gpio PIN_VGA_VSYNC
+    irq clear 0             ; discard line events accumulated while waiting
+read_width:
+    out y, 1
+    out null, 15
+    jmp !y lowres
+    wait 1 irq 0
+hi_pixel:
+    out pins, 9
+    jmp x-- hi_pixel
+    mov pins, null
+    out null, 18
+    jmp layers_header
+lowres:
+    wait 1 irq 0
+lo_pixel:
+    out pins, 9 [2]
+    jmp x-- lo_pixel
+    mov pins, null
+    out null, 9
+.wrap

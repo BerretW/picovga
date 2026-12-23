@@ -361,6 +361,129 @@ static void test_sprite_palettes(void)
     renderer_render_scanline(0,line);
     assert(((uint8_t *)line)[1] == 0x4f);
 }
+
+static void gfx(uint8_t op,const uint8_t *payload,unsigned n)
+{
+    const uint8_t head[]={27,8,op,(uint8_t)n};
+    send(head,sizeof(head)); send(payload,n);
+}
+
+static void seek(unsigned target,unsigned address)
+{
+    uint8_t p[]={(uint8_t)target,(uint8_t)address,(uint8_t)(address>>8),(uint8_t)(address>>16)};
+    gfx(3,p,sizeof(p));
+}
+
+static uint32_t sample(const uint32_t *words,unsigned x)
+{
+    return (words[x/3]>>(9*(x%3)))&511u;
+}
+
+static void test_layers(void)
+{
+    RenderLine line;
+    uint8_t cov[320]={0};
+    uint16_t colors[256];
+    uint32_t words[215];
+    uint8_t setup[]={1,1,1}, point[]={63,1,239,0,0x23,1};
+    uint8_t rect[]={0,0,0,0,64,1,240,0,0x77,7};
+    layers_init(); sprites_reset(); text_palette_reset();
+    gfx(0,setup,3);
+    assert(layers_frame().mode==0);
+    gfx(2,NULL,0); renderer_begin_frame(colors);
+    LayerView v=renderer_view();
+    assert(v.mode==1);
+    gfx(7,rect,10); assert(layers_response(1)==GFX_BUSY);
+    while (layers_response(1)==GFX_BUSY) layers_step();
+    gfx(6,point,6);
+    seek(0,153598); gfx(5,NULL,0); assert(layers_response(2)==0x23);
+    gfx(5,NULL,0); assert(layers_response(2)==1);
+    gfx(5,NULL,0); assert(layers_response(1)==GFX_INVALID);
+    layers_pack(&v,479,(uint8_t*)line,cov,colors,0,words);
+    assert(sample(words,318)==511 && sample(words,319)==vga_dac_color(1,2,3));
+    seek(0,153596);
+    uint8_t bad[]={0,0,0x80,0};
+    gfx(4,bad,4); assert(layers_response(1)==GFX_INVALID);
+    gfx(5,NULL,0); assert(layers_response(2)==0x77);
+
+    // Bottom two physical rows have distinct RGB332 pixels, including x=639.
+    setup[0]=2; gfx(0,setup,3); gfx(2,NULL,0); renderer_begin_frame(colors);
+    v=renderer_view(); words[214]=0xabcdef;
+    for (unsigned y=478;y<480;y++) {
+        seek(0,y*640);
+        for (unsigned x=0;x<640;x+=128) {
+            uint8_t block[128];
+            for (unsigned i=0;i<128;i++) block[i]=(uint8_t)(x+i+y);
+            gfx(4,block,128);
+        }
+        layers_pack(&v,y,(uint8_t*)line,cov,colors,0,words);
+        for (unsigned x=0;x<640;x++) {
+            uint8_t c=(uint8_t)(x+y);
+            static const unsigned blue[]={0,2,5,7};
+            assert(sample(words,x)==vga_dac_color(c>>5,(c>>2)&7,blue[c&3]));
+        }
+        assert(words[214]==0xabcdef && (words[213]>>9)==0);
+    }
+    // At the origin two map cells, two sprite groups, and the HUD overlap.
+    uint8_t cell[]={1,2}, tile[32];
+    memset(tile,0xde,sizeof(tile)); seek(3,32); gfx(4,tile,32);
+    seek(1,0); gfx(4,cell,2); cell[1]=3; seek(2,0); gfx(4,cell,2);
+    upload_mono(127,0,0,0x8000,6); upload_mono(128,0,0,0x8000,7);
+    for (unsigned mask=0;mask<64;mask++) {
+        setup[1]=mask; setup[2]=0; gfx(0,setup,3); gfx(2,NULL,0); renderer_begin_frame(colors);
+        renderer_layers(0,line,cov);
+        unsigned expected=mask&32 ? test_color>>4 : mask&16 ? 7 : mask&8 ? 6 :
+                          mask&4 ? 0x3d : 0x2d;
+        assert(!!cov[0]==!!(mask&62));
+        if (cov[0]) assert(((uint8_t*)line)[0]==expected);
+    }
+    setup[1]=35; setup[2]=1; gfx(0,setup,3);
+    uint8_t scroll[]={0,255,1,255,1}; gfx(1,scroll,5);
+    gfx(2,NULL,0); renderer_begin_frame(colors); renderer_layers(2,line,cov);
+    assert(!cov[0] && cov[1] && ((uint8_t*)line)[1]==0x2d);
+    // Transparent HUD: only glyph ink covers L0 (including black ink).
+    uint8_t glyph[]={27,4,'X',128,128,128,128,128,128,128,128};
+    send(glyph,sizeof(glyph)); video_memory_clear(0xf0); video_memory_set_character(0,'X');
+    renderer_layers(VGA_ACTIVE_TOP_BORDER,line,cov);
+    assert(cov[0] && ((uint8_t*)line)[0]==0 && !cov[1]);
+    // Packed tile uploads (including odd byte offsets) and sub-tile scrolling
+    // must preserve covered pixels from the lower layer under transparent ink.
+    uint8_t pattern[] = {0x01,0xf0,0x90,0x0d};
+    seek(3,0); gfx(4,pattern,1); gfx(4,pattern+1,3);
+    seek(3,0);
+    for (unsigned i=0;i<4;i++) { gfx(5,NULL,0); assert(layers_response(2)==pattern[i]); }
+    uint8_t cells[128];
+    for (unsigned i=0;i<64;i++) { cells[i*2]=0; cells[i*2+1]=(uint8_t)(i%16); }
+    seek(1,0); gfx(4,cells,sizeof(cells));
+    v.y[0]=0;
+    for (unsigned phase=504;phase<512;phase++) {
+        v.x[0]=(uint16_t)phase;
+        memset(line,0x72,sizeof(line)); memset(cov,0,320);
+        layers_draw_bg(0,0,&v,(uint8_t *)line,cov);
+        for (unsigned i=0;i<320;i++) {
+            unsigned sx=(phase+i)&511, pair=pattern[(sx&7)/2];
+            unsigned ink=(sx&1) ? pair&15 : pair>>4;
+            assert(cov[i]==!!ink);
+            assert(((uint8_t *)line)[i]==(ink ? 16*((sx/8)%16)+ink : 0x72));
+        }
+    }
+    // Oversized payload, including ESC bytes, must not leak into the terminal.
+    uint8_t oversized[255];
+    memset(oversized,27,sizeof(oversized));
+    gfx(4,oversized,sizeof(oversized));
+    assert(layers_response(1)==GFX_INVALID);
+    gfx(2,NULL,0); assert(layers_response(1)==GFX_OK);
+    setup[0]=1; gfx(0,setup,3);
+    gfx(7,rect,10); layers_step();
+    gfx(3,cell,2);
+    assert(layers_response(1)==GFX_BUSY);
+    const uint8_t interrupted[]={27,8,4,128,27};
+    send(interrupted,sizeof(interrupted));
+    sprites_reset();
+    layers_reset(); assert(layers_frame().mode==0 && layers_response(0)==255);
+    assert(layers_response(1)==GFX_OK && !graphics_receive_byte('A'));
+    gfx(0,setup,3); gfx(2,NULL,0); assert(layers_frame().mode==1);
+}
 #endif
 
 int main(void)
@@ -376,6 +499,7 @@ int main(void)
 #ifdef PICOVGA_PGA2350
     test_text_palette();
     test_sprite_palettes();
+    test_layers();
 #endif
 #ifdef PICOVGA_PGA2350
     test_band_membership();

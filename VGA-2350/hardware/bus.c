@@ -231,6 +231,9 @@ void bus_core0_loop(void)
 #endif
 
     while (true) {
+#ifdef PICOVGA_PGA2350
+        registers_poll_graphics();
+#endif
 #if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
         diagnostic_poll();
 #endif

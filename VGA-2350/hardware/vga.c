@@ -10,11 +10,13 @@
 
 #include "hardware/dma.h"
 #include "hardware/pio.h"
+#include "pico/time.h"
 
 #include "vga.pio.h"
 #include <string.h>
 
 #if defined(PICOVGA_PGA2350) && !defined(PICOVGA_AV_TEST)
+#define LAYER_SCANOUT
 enum { lines_per_dma = 2 };
 #else
 enum { lines_per_dma = 1 };
@@ -47,22 +49,43 @@ static uint32_t *prepare_line(uint16_t line, uint8_t index)
 static RenderLine rendered_line;
 #ifdef PICOVGA_PGA2350
 static uint16_t frame_colors[PALETTE_COLORS];
-#endif
+static uint8_t coverage[LOGICAL_WIDTH];
+static uint32_t line_buffers[LINE_BUFFER_COUNT][2*(1+(VGA_WIDTH+2)/3)];
+static unsigned prepared_words;
+#else
 static uint32_t line_buffers[LINE_BUFFER_COUNT][lines_per_dma * VGA_LINE_WORDS];
+#endif
 
 static uint32_t *prepare_line(uint16_t line, uint8_t index)
 {
 #ifdef PICOVGA_PGA2350
     if (line == 0) renderer_begin_frame(frame_colors);
+    LayerView view=renderer_view();
+    bool hi=view.mode==LAYER_RGB332;
+    unsigned stride=1+(hi ? (VGA_WIDTH+2)/3 : VGA_LINE_WORDS);
+    uint32_t *a=line_buffers[index], *b=a+stride;
+    a[0]=hi ? (2048u+639u) : 319u;
+    prepared_words=stride*(line==VGA_TOTAL_LINES-1 ? 1 : 2);
     if (line >= VGA_HEIGHT) {
-        memset(line_buffers[index], 0, sizeof(line_buffers[index]));
-        return line_buffers[index];
+        memset(a+1,0,(stride-1)*sizeof(*a));
+    } else if (view.mode) {
+        renderer_layers(line,rendered_line,coverage);
+        uint16_t backdrop=frame_colors[renderer_backdrop()];
+        layers_pack(&view,line,(uint8_t *)rendered_line,coverage,frame_colors,backdrop,a+1);
+        if (hi) {
+            b[0]=a[0];
+            layers_pack(&view,line+1,(uint8_t *)rendered_line,coverage,frame_colors,backdrop,b+1);
+            return a;
+        }
+    } else {
+        renderer_render_scanline(line, rendered_line);
+        vga_pack_indices((const uint8_t *)rendered_line, frame_colors, a+1);
     }
-    renderer_render_scanline(line, rendered_line);
-    vga_pack_indices((const uint8_t *)rendered_line, frame_colors, line_buffers[index]);
-    // Text and sprites are both vertically doubled; DMA sends the second copy.
-    memcpy(line_buffers[index] + VGA_LINE_WORDS, line_buffers[index],
-           VGA_LINE_WORDS * sizeof(uint32_t));
+    memcpy(b,a,stride*sizeof(*a));
+    // Only the first back-porch line waits for the end of physical VSYNC.
+    // A missed line deadline cannot shift the origin of subsequent frames.
+    if (line == VGA_HEIGHT + VGA_FRONT_PORCH_LINES + VGA_SYNC_LINES)
+        a[0] |= 1024u;
 #else
     renderer_render_scanline(line, rendered_line);
     vga_expand_scanline(rendered_line, line_buffers[index]);
@@ -95,8 +118,11 @@ void vga_core1_main(void)
         pio_add_program(hsync_pio, &vga_hsync_program);
     int vsync_offset =
         pio_add_program(vsync_pio, &vga_vsync_program);
-    int rgb_offset =
-        pio_add_program(hsync_pio, &vga_rgb_program);
+#ifdef LAYER_SCANOUT
+    int rgb_offset=pio_add_program(hsync_pio,&vga_rgb_layers_program);
+#else
+    int rgb_offset=pio_add_program(hsync_pio,&vga_rgb_program);
+#endif
     pio_gpio_init(hsync_pio, PIN_VGA_HSYNC);
     pio_gpio_init(vsync_pio, PIN_VGA_VSYNC);
     for (uint pin = PIN_VGA_RED; pin <= PIN_VGA_LAST_COLOR; pin++) {
@@ -123,21 +149,29 @@ void vga_core1_main(void)
     pio_sm_init(vsync_pio, SM_VGA_VSYNC,
                 vsync_offset, &vsync_config);
 
-    pio_sm_config rgb_config =
-        vga_rgb_program_get_default_config(rgb_offset);
+#ifdef LAYER_SCANOUT
+    pio_sm_config rgb_config=vga_rgb_layers_program_get_default_config(rgb_offset);
+#else
+    pio_sm_config rgb_config=vga_rgb_program_get_default_config(rgb_offset);
+#endif
     sm_config_set_out_pins(&rgb_config, PIN_VGA_RED, 9);
     sm_config_set_out_shift(&rgb_config, true, true, 27);
     sm_config_set_fifo_join(&rgb_config, PIO_FIFO_JOIN_TX);
     sm_config_set_clkdiv(&rgb_config,
                          (float)(SYSTEM_CLOCK_KHZ * 1000u) / VGA_PIXEL_CLOCK_HZ);
+#ifdef LAYER_SCANOUT
+    sm_config_set_clkdiv(&rgb_config,(float)(SYSTEM_CLOCK_KHZ*1000u)/(2*VGA_PIXEL_CLOCK_HZ));
+#endif
     pio_sm_set_consecutive_pindirs(hsync_pio, SM_VGA_RGB,
                                    PIN_VGA_RED, 9, true);
     pio_sm_init(hsync_pio, SM_VGA_RGB, rgb_offset, &rgb_config);
 
     pio_sm_put_blocking(vsync_pio, SM_VGA_VSYNC,
                         VGA_HEIGHT - 1u);
+#ifndef LAYER_SCANOUT
     pio_sm_put_blocking(hsync_pio, SM_VGA_RGB,
                         LOGICAL_WIDTH - 1u);
+#endif
 
     int dma_channel = dma_claim_unused_channel(true);
     dma_channel_config dma_config =
@@ -147,9 +181,16 @@ void vga_core1_main(void)
     channel_config_set_write_increment(&dma_config, false);
     channel_config_set_dreq(&dma_config,
                             pio_get_dreq(hsync_pio, SM_VGA_RGB, true));
+    uint32_t *first=prepare_line(0,0);
     dma_channel_configure(dma_channel, &dma_config,
                           &hsync_pio->txf[SM_VGA_RGB],
-                          prepare_line(0, 0), lines_per_dma * VGA_LINE_WORDS, false);
+                          first,
+#ifdef LAYER_SCANOUT
+                          prepared_words,
+#else
+                          lines_per_dma * VGA_LINE_WORDS,
+#endif
+                          false);
 
     dma_channel_start(dma_channel);
     pio_sm_set_pins_with_mask64(hsync_pio, SM_VGA_HSYNC,
@@ -162,6 +203,9 @@ void vga_core1_main(void)
 
     uint16_t next_line = lines_per_dma;
     uint8_t buffer_index = 1;
+#ifdef LAYER_SCANOUT
+    unsigned peak_us = 0;
+#endif
 
     while (true) {
 #ifndef PICOVGA_AV_TEST
@@ -170,15 +214,26 @@ void vga_core1_main(void)
 #ifdef PICOVGA_RENDER_PROFILE_PIN
         gpio_put(PICOVGA_RENDER_PROFILE_PIN, true);
 #endif
+#ifdef LAYER_SCANOUT
+        uint32_t start = time_us_32();
+#endif
         uint32_t *next_buffer = prepare_line(next_line, buffer_index);
+#ifdef LAYER_SCANOUT
+        if (next_line < VGA_HEIGHT) {
+            unsigned elapsed = time_us_32() - start;
+            if (elapsed > peak_us) peak_us = elapsed;
+        } else if (next_line == VGA_HEIGHT) {
+            layers_publish_render_peak(peak_us);
+            peak_us = 0;
+        }
+#endif
 #ifdef PICOVGA_RENDER_PROFILE_PIN
         gpio_put(PICOVGA_RENDER_PROFILE_PIN, false);
 #endif
         dma_channel_wait_for_finish_blocking(dma_channel);
 #if defined(PICOVGA_PGA2350) && !defined(PICOVGA_AV_TEST)
         // 525 is odd: the last blank line must not spill into the next frame.
-        uint count = next_line == VGA_TOTAL_LINES - 1 ? 1 : lines_per_dma;
-        dma_channel_set_trans_count(dma_channel, count * VGA_LINE_WORDS, false);
+        dma_channel_set_trans_count(dma_channel, prepared_words, false);
 #endif
         dma_channel_set_read_addr(dma_channel,
                                    next_buffer, true);

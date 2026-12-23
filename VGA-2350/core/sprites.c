@@ -4,6 +4,7 @@
 
 #include "video_memory.h"
 #include "text_palette.h"
+#include "layers.h"
 
 static SpriteState sprite_state;
 
@@ -201,6 +202,12 @@ bool graphics_receive_byte(uint8_t data)
             }
             return false;
         case SPRITE_RX_OPCODE:
+#ifdef PICOVGA_PGA2350
+            if (data==8) {
+                sprite_state.receiver_state=SPRITE_RX_LAYERS;
+                return true;
+            }
+#endif
             if (data == 0x01u) {
                 sprite_state.receiver_size = SPRITE_MONO_BYTES + 6u;
             } else if (data == 0x02u) {
@@ -225,6 +232,11 @@ bool graphics_receive_byte(uint8_t data)
             sprite_state.receiver_offset = 0;
             sprite_state.receiver_state = SPRITE_RX_PAYLOAD;
             return true;
+#ifdef PICOVGA_PGA2350
+        case SPRITE_RX_LAYERS:
+            if (layers_receive(data)) sprite_state.receiver_state=SPRITE_RX_IDLE;
+            return true;
+#endif
         case SPRITE_RX_PAYLOAD:
             sprite_state.receiver_data[sprite_state.receiver_offset] = data;
             if (sprite_state.receiver_offset == 0u && valid_sprite_id(data)) {

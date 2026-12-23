@@ -55,6 +55,9 @@ void registers_sync_cursor(void);
 void registers_set_status(uint32_t status);
 void registers_set_frame_status(uint16_t next_line);
 void registers_poll_vram_dma_increment(int dma_channel);
+#ifdef PICOVGA_PGA2350
+void registers_poll_graphics(void);
+#endif
 volatile uint32_t *registers_read_table(void);
 void registers_enable_pio_read_cache(void);
 void registers_advance_vram_read(void);

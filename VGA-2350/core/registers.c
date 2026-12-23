@@ -3,6 +3,7 @@
 #include "video_memory.h"
 #include "sprites.h"
 #include "text_palette.h"
+#include "layers.h"
 #include "../hardware/board.h"
 #include "../config/board_config.h"
 
@@ -65,6 +66,16 @@ void registers_enable_pio_read_cache(void)
 }
 
 #ifdef PICOVGA_PGA2350
+static uint8_t response_bank;
+
+void registers_poll_graphics(void)
+{
+    layers_step();
+    uint8_t reply=layers_response(response_bank);
+    if ((uint8_t)read_regs[REG_SPR_MAX_ID]!=reply)
+        registers_store_read(REG_SPR_MAX_ID,reply);
+}
+
 static void select_sprite(uint8_t id)
 {
     uint32_t config = sprites_get_config(id);
@@ -99,7 +110,8 @@ void registers_init(void)
     select_sprite(0);
     registers_store_read(REG_SPR_MAX_ID, SPRITE_COUNT - 1u);
     text_palette_init();
-    registers_store_read(REG_API_ID, 0xA3);
+    layers_init();
+    registers_store_read(REG_API_ID, 0xA4);
 #endif
 }
 
@@ -190,6 +202,10 @@ void registers_write(uint8_t register_id, uint8_t data)
             }
             break;
         case REG_SPR_MAX_ID:
+            if (data<=3) {
+                response_bank=data;
+                registers_store_read(REG_SPR_MAX_ID,layers_response(data));
+            }
             break;
         case REG_API_ID:
             text_palette_select(data);
@@ -264,6 +280,9 @@ void registers_reset(void)
 {
 #ifdef PICOVGA_PGA2350
     text_palette_reset();
+    layers_reset();
+    response_bank=0;
+    registers_store_read(REG_SPR_MAX_ID,255);
     select_sprite(0);
 #endif
     register_state.color = 0x02u;

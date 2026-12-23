@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img" aria-labelledby="title desc">
+  <title id="title">Výchozí barvy palet PGA2350</title>
+  <desc id="desc">Pod každým vzorkem je desítkový index a hodnota RGB333 ve formátu $0RGB.</desc>
+  <rect width="640" height="300" rx="8" fill="#fafafa"/>
+  <g font-family="sans-serif" font-size="17" font-weight="bold" fill="#222">
+    <text x="12" y="26">0–7 · Základní barvy</text>
+    <text x="12" y="174">8–15 · Stupně šedi</text>
+  </g>
+  <g width="68" height="50" stroke="#686868">
+    <rect x="12"  y="40" width="68" height="50" fill="#000000"/>
+    <rect x="90"  y="40" width="68" height="50" fill="#ff0000"/>
+    <rect x="168" y="40" width="68" height="50" fill="#00ff00"/>
+    <rect x="246" y="40" width="68" height="50" fill="#ffff00"/>
+    <rect x="324" y="40" width="68" height="50" fill="#0000ff"/>
+    <rect x="402" y="40" width="68" height="50" fill="#ff00ff"/>
+    <rect x="480" y="40" width="68" height="50" fill="#00ffff"/>
+    <rect x="558" y="40" width="68" height="50" fill="#ffffff"/>
+    <rect x="12"  y="188" width="68" height="50" fill="#000000"/>
+    <rect x="90"  y="188" width="68" height="50" fill="#242424"/>
+    <rect x="168" y="188" width="68" height="50" fill="#494949"/>
+    <rect x="246" y="188" width="68" height="50" fill="#6d6d6d"/>
+    <rect x="324" y="188" width="68" height="50" fill="#929292"/>
+    <rect x="402" y="188" width="68" height="50" fill="#b6b6b6"/>
+    <rect x="480" y="188" width="68" height="50" fill="#dbdbdb"/>
+    <rect x="558" y="188" width="68" height="50" fill="#ffffff"/>
+  </g>
+  <g font-family="monospace" font-size="16" text-anchor="middle" fill="#222">
+    <text y="112"><tspan x="46">0</tspan><tspan x="124">1</tspan><tspan x="202">2</tspan><tspan x="280">3</tspan><tspan x="358">4</tspan><tspan x="436">5</tspan><tspan x="514">6</tspan><tspan x="592">7</tspan></text>
+    <text y="134"><tspan x="46">$0000</tspan><tspan x="124">$0700</tspan><tspan x="202">$0070</tspan><tspan x="280">$0770</tspan><tspan x="358">$0007</tspan><tspan x="436">$0707</tspan><tspan x="514">$0077</tspan><tspan x="592">$0777</tspan></text>
+    <text y="260"><tspan x="46">8</tspan><tspan x="124">9</tspan><tspan x="202">10</tspan><tspan x="280">11</tspan><tspan x="358">12</tspan><tspan x="436">13</tspan><tspan x="514">14</tspan><tspan x="592">15</tspan></text>
+    <text y="282"><tspan x="46">$0000</tspan><tspan x="124">$0111</tspan><tspan x="202">$0222</tspan><tspan x="280">$0333</tspan><tspan x="358">$0444</tspan><tspan x="436">$0555</tspan><tspan x="514">$0666</tspan><tspan x="592">$0777</tspan></text>
+  </g>
+</svg>

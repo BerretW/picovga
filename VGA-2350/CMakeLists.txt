@@ -69,7 +69,7 @@ endif()
 
 if(PICO_BOARD STREQUAL "pimoroni_pga2350")
     target_compile_definitions(pet_vga PRIVATE PICOVGA_PGA2350)
-    target_sources(pet_vga PRIVATE core/text_palette.c)
+    target_sources(pet_vga PRIVATE core/text_palette.c core/layers.c)
 endif()
 
 # Assemble the same GPIO constants that the C driver uses.

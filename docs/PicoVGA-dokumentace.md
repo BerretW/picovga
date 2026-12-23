@@ -137,8 +137,8 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+11` | `$C0FB` | SPR_Y | Pracovní souřadnice Y | Pracovní Y |
 | `BA+12` | `$C0FC` | SPR_VISIBLE | 0 = skrýt, nenulová hodnota = zobrazit | Pracovní viditelnost (0/1) |
 | `BA+13` | `$C0FD` | SPR_APPLY / STATUS | Jen zápis 1 potvrdí X, Y a viditelnost najednou, bez změny bitmapy | Výsledek posledního výběru nebo potvrzení: 0 OK, 1 neplatné ID, 2 poloha mimo obraz |
-| `BA+14` | `$C0FE` | SPR_MAX_ID | Ignorován | 255 (nejvyšší platné ID, nikoli počet) |
-| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | `$A3` (163), nikoli ID zvolené palety |
+| `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafické operace, 2 = načtený bajt, 3 = čas rendereru; ostatní ignoruje | Obsah vybrané banky; v bance 0 vždy 255 |
+| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | `$A4` (164), nikoli ID zvolené palety |
 
 Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Ve starém
 osmiregistrovém firmwaru může jít o alias CONTROL (bit 7 = 0), nikoli
@@ -320,9 +320,9 @@ mezerami v aktuálních barvách bez inverze.
 
 ### Textové palety PGA2350
 
-Standardní PGA2350 (API `$A3`) používá pro text, vlastní znaky, kurzor,
+Standardní PGA2350 (od API `$A3`) používá pro text, vlastní znaky, kurzor,
 pozadí, okraj i sprity tutéž tabulku. Výjimka pro přímé barvy se týká pouze
-samostatného bitmapového režimu, který zatím není implementován. K dispozici je
+bitmapové vrstvy L0 (od API `$A4`). K dispozici je
 16 nezávislých palet × 16 položek. Každá položka může být libovolná z 512
 barev RGB333. Text v jednom snímku používá jednu paletu (max. 16 různých
 barev textu včetně pozadí), nikoli všech 512 současně.
@@ -344,10 +344,19 @@ barev textu včetně pozadí), nikoli všech 512 současně.
   Předefinování položky ale od dalšího snímku přebarví každý text i sprite,
   který danou paletu a index používá. Pro
   společnou výměnu více položek naplňte neaktivní paletu a pak ji vyberte.
-- **Reset:** aktivní paleta 0. Všech 16 palet má na indexech 0–7 původní
-  základní barvy a na indexech 8–15 šedou od `(0,0,0)` po `(7,7,7)`.
+- **Reset:** text i každý sprite začínají s paletou 0. Všech 16 palet má
+  shodný výchozí obsah podle přehledu níže.
   Vymazání obrazovky palety neresetuje. Rozhraní neposkytuje čtení
   obsahu palet ani zvoleného ID; ovladač si je může uchovávat.
+
+#### Výchozí barvy po restartu VGA
+
+![Výchozí palety PGA2350: indexy 0–7 jsou černá, červená, zelená, žlutá, modrá, purpurová, azurová a bílá; indexy 8–15 tvoří osm stupňů šedi od černé po bílou.](./pga2350-paleta-reset.svg)
+
+Index patří do atributu `COLOR` nebo CRAM; hodnota `$0RGB` je barva dané
+položky. Například index 9 odpovídá tmavě šedé `$0111`. Indexy 0 a 8
+jsou po resetu oba černé, ale pixel s hodnotou 0 je u vícebarevného spritu
+průhledný; pro černý pixel použijte 8.
 
 Po resetu spusťte [pga2350-palettes.bas](../examples/pga2350-palettes.bas).
 Obraz nejprve tvoří písmena A v základních barvách a šedi. Popředí cykluje
@@ -355,13 +364,84 @@ po sloupcích, pozadí po řádcích; při shodě indexů písmeno není vidět.
 Po zadání čísla se **tentýž obraz** přebarví do modrých a zelených odstínů.
 Další vstup změní jen index 0 na červenou (včetně okraje). Poslední vstup
 vrátí původní paletu. [Test portů](../examples/pga2350-ports.bas) nyní
-vyžaduje API 163; úspěšný průchod vypíše `PASS: 16 PORTS, MAX ID` a 255.
+podporuje API 163 i 164; úspěšný průchod vypíše `PASS: 16 PORTS, MAX ID` a 255.
+
+## Bitmapa a šest vrstev (PGA2350, API A4)
+
+Po resetu se zobrazí původní terminál se sprity **nad textem**. Grafiku zapněte
+explicitně. Pořadí odspodu (součet bitů určuje viditelnost):
+
+| Bit | Vrstva | Souřadnice a překrývání |
+|---:|---|---|
+| 1 | L0 bitmapa | 320×240 přímé RGB333 nebo skutečných 640×480 přímé RGB332; bez průhlednosti a bez palety |
+| 2, 4 | L1 BG0, L2 BG1 | Dvě mapy 64×64 buněk, každá s vlastním posunem v pixelech. 256 společných dlaždic 8×8, index 0 propouští nižší vrstvu. |
+| 8, 16 | L3, L4 sprity | ID 0–127 a 128–255. Uvnitř skupiny vyhrává vyšší ID. Původní spritové příkazy i palety zůstávají. |
+| 32 | L5 overlay | Terminál/HUD 40×25 včetně vlastních znaků a kurzoru. Při průhledném pozadí kreslí jen body znaků; mimo text nezakryje obraz. |
+
+Hires mění pouze L0: bod všech vyšších vrstev zabere vždy 2×2 fyzické pixely.
+Bez pokrytí vrstvou se ukáže index 0 textové palety. Souřadnice v mapě:
+`(obrazový_pixel + scroll) modulo 512`, pro každou osu zvlášť. Kladné X
+posouvá obrázek doleva. Neprůhledný L5 zakryje spodní vrstvy i v okraji.
+
+**Každý paket:** na `BA+0` pošlete `$1B,$08,op,N` a přesně `N` datových bajtů.
+`N` je délka dat, ne celého paketu. Všechna vícebajtová čísla jsou little-endian.
+Chybné pakety se spotřebují celé, nic nezapíší a nastaví stav 2.
+
+| op | N | Data v pořadí zápisu | Akce |
+|---:|---:|---|---|
+| 0 | 3 | režim, maska, průhledný_HUD | Připravit režim (0 terminál, 1 RGB333, 2 RGB332), masku 0–63 a HUD 0/1 |
+| 1 | 5 | BG (0/1), X16, Y16 | Připravit posun, obě osy 0–511 |
+| 2 | 0 | – | Zveřejnit připravené nastavení; renderer je převezme na začátku snímku |
+| 3 | 4 | cíl, adresa24 | Nastavit bajtový kurzor pro následující blok nebo čtení |
+| 4 | 1–128 | data | Zapsat blok, posunout kurzor o N. RGB333 a buňky map vyžadují sudou adresu i délku. |
+| 5 | 0 | – | Načíst jeden bajt do banky odpovědi 2 a posunout kurzor o 1 |
+| 6 | 6 / 5 | X16, Y16, barva | Zapsat bod do bitmapy (délka pro RGB333 / RGB332) |
+| 7 | 10 / 9 | X16, Y16, šířka16, výška16, barva | Vyplnit neprázdný obdélník v bitmapě; po příkazu čekejte na dokončení |
+
+- Cíl **0**: bitmapa po řádcích, shodně **640 bajtů na řádek**. V režimu 1
+  má bod dva bajty `16*G+B,R` (kanály 0–7, jako u palet); v režimu 2
+  jeden bajt `RRRGGGBB` (modrá 0,1,2,3 → úroveň DAC 0,2,5,7).
+  Pro zápis a čtení platí **připravený** režim, není nutný commit. Před
+  přístupem k bitmapě nejdřív vyberte režim 1 nebo 2.
+- Cíle **1/2**: mapa BG0/BG1. Buňka na `2*(64*řádek+sloupec)` obsahuje
+  `ID_dlaždice,paleta` (0–255, 0–15). Cíl **3**: tileset; dlaždice začíná
+  na `32*ID`, následují 4 bajty na řádek, levý pixel v horním nibblu.
+- Přesah cílové paměti nebo obdélníku je chyba; žádné zalomení či oříznutí.
+  Pro kontrolu zapište na `BA+14` hodnotu **1**: PEEK vrací 0=hotovo/OK,
+  1=probíhá výplň, 2=neplatný příkaz. Dokud trvá výplň, další grafické
+  pakety `$08` se spotřebují bez provedení; počkejte se zápisem, čtením i commit.
+  Pro readback po úspěšném op 5 přepněte na banku **2**, přečtěte `BA+14`;
+  samotný PEEK kurzor neposouvá. Nakonec zvolte banku 0 pro původní SPR_MAX_ID.
+- Jedna sdílená bitmapová stránka ve vnitřní SRAM, nikoli double buffering.
+  Commit mění konfiguraci vrstev, **ne** obsah paměti. Živá editace se může
+  projevit uprostřed snímku. Změna formátu nepřevádí staré pixely; pro čistý
+  přechod nejprve skryjte L0, vyčkejte následujícího snímku, připravte data
+  a znovu L0 odkryjte. Reset ruší výplň i neúplný paket a vypíná vrstvy;
+  nečistí bitmapu, dlaždice ani mapy. Návrat do terminálu: `27,8,0,3,0,0,0`
+  a potom `27,8,2,0`. Před dalším použitím paměť inicializujte.
+
+**Ověření na desce:** [bitmapový test](../examples/pga2350-bitmap.bas)
+porovná první a poslední pixel zpětným čtením. V obou krocích očekávejte modrou
+plochu, vlevo nahoře šachovnici a vpravo dole červený bod. V hires má
+šachovnice poloviční fyzickou šířku i výšku oproti lowres. Po druhém kroku
+se vrátí terminál. [Demo vrstev](../examples/pga2350-layers.bas) spusťte
+po resetu: pohybuje zeleným a červeným pozadím dvěma rychlostmi pod dvojicí
+spritů a pevným nápisem HUD. Maska 63 ukáže vše; 47 skryje horní sprite,
+31 skryje HUD, 1 nechá jen modrou bitmapu. Na monitoru sledujte také stabilitu
+synchronizace během přípravy map, pohybu a v hires. Ve stabilním vydání
+`pga2350-a4-stable` testy na prototypu prošly. Lowres demo se všemi šesti
+vrstvami mělo stabilní obraz i při paralaxe; v měřeném snímku byla nejdelší
+příprava dvojice řádků 43 µs. Nejde o maximum pro všechny scény.
+Volba **5** v demu přečte
+banku 3: nejdelší přípravu dvojice aktivních řádků za poslední dokončenou
+aktivní část snímku, v mikrosekundách (strop 255). Rozpočet dvojice je asi
+63,5 µs **včetně** režie DMA. Číslo není měřením HSYNC ani VSYNC.
 
 ## Sprity
 
 Standardní firmware PGA2350 má 256 nezávislých spritů 16 × 16 (ID 0–255).
 Ostatní profily používají stejné pakety pro 16 spritů (ID 0–15).
-Na PGA2350 po detekci API `$A3` přečtěte
+Na PGA2350 s API `$A3`/`$A4` přečtěte (u `$A4` v bance 0)
 nejvyšší platné ID z `BA+14`. 256 ID není záruka, že lze při 60 Hz
 vykreslit 256 spritů na stejném řádku. [Test mřížky a překryvu](../examples/sprites256.bas)
 ověřuje tyto dva případy odděleně. Rozhraní podporuje původní

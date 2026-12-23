@@ -9,7 +9,10 @@
 typedef enum {
     SPRITE_RX_IDLE,
     SPRITE_RX_OPCODE,
-    SPRITE_RX_PAYLOAD
+    SPRITE_RX_PAYLOAD,
+#ifdef PICOVGA_PGA2350
+    SPRITE_RX_LAYERS
+#endif
 } SpriteReceiverState;
 
 typedef struct {

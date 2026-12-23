@@ -4,7 +4,12 @@ Experimentální VGA terminál pro počítač s procesorem **65C02**, postavený
 pro **Waveshare RP2040-Zero**, **Olimex PICO2-XXL** a **Pimoroni PGA2350**. PicoVGA přijímá příkazy po sběrnici
 počítače a vytváří barevný textový obraz pro VGA monitor.
 
-> **Projekt je experimentální.** Časování a elektrická bezpečnost
+**Stabilní firmware pro Pimoroni PGA2350:** `pga2350-a4-stable` (API `$A4`).
+[Stáhnout pet_vga.uf2](https://raw.githubusercontent.com/BerretW/picovga/pga2350-a4-stable/firmware/pga2350-a4-stable/pet_vga.uf2).
+Na prototypu prošly funkční testy včetně šestivrstevného obrazu s pohybujícími
+se pozadími. Po nahrání vrací `PRINT PEEK(49407)` hodnotu `164`.
+
+> **Hardware je experimentální.** Časování a elektrická bezpečnost
 > obousměrné sběrnice dosud nejsou plně ověřené. Před vlastním zapojením
 > si přečtěte [důležitá omezení](docs/PicoVGA-dokumentace.md#stav-a-důležitá-omezení)
 > a ověřte napěťové úrovně i časování na svém hardwaru.
@@ -21,6 +26,10 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 - 256 překryvných spritů na PGA2350 (16 na ostatních deskách), 16 × 16 bodů, jednobarevných i vícebarevných,
   a nahrávatelné znakové dlaždice 8 × 8 přes stávající sběrnici 65C02.
 - Přímý zápis znakové paměti VRAM a barevné paměti CRAM.
+- PGA2350 API `$A4`: volitelný [šestivrstevný režim](docs/PicoVGA-dokumentace.md#bitmapa-a-šest-vrstev-pga2350-api-a4)
+  s bitmapou 320×240 RGB333 nebo 640×480 RGB332, paralaxními mapami, dvěma
+  skupinami spritů a textovým HUD. Po resetu zůstává původní terminál.
+  [Test bitmapy a čtení pixelů](examples/pga2350-bitmap.bas) · [demo vrstev](examples/pga2350-layers.bas).
 - Osm základních registrů pro 65C02 (`$C0F0–$C0F7`), na PGA2350 dalších osm pro sprity a identifikaci (`$C0F8–$C0FF`).
 - Stavová RGB LED na desce; aktuální implementace jejího blikání zatím
   vyžaduje ověření na hardwaru.

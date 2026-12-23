@@ -39,18 +39,27 @@ static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
 }
 #else
 static uint8_t text_base;
+static uint8_t *coverage;
+static LayerView view;
 
 void renderer_begin_frame(uint16_t colors[PALETTE_COLORS])
 {
     text_base = text_palette_snapshot(colors) << 4;
+    view = layers_frame();
 }
+
+LayerView renderer_view(void) { return view; }
+uint8_t renderer_backdrop(void) { return text_base; }
 
 static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
                                     uint32_t mask, uint32_t pixels, uint8_t base)
 {
     uint8_t *indices = (uint8_t *)buffer;
     for (unsigned int i = 0; mask && i < 8 && x + i < LOGICAL_WIDTH; ++i) {
-        if (mask & 15u) indices[x + i] = base | (pixels & 15u);
+        if (mask & 15u) {
+            indices[x + i] = base | (pixels & 15u);
+            if (coverage) coverage[x+i]=1;
+        }
         mask >>= 4;
         pixels >>= 4;
     }
@@ -87,6 +96,7 @@ static void render_sprites(uint16_t vga_line, uint32_t *buffer)
 #ifdef PICOVGA_PGA2350
     const volatile uint8_t *groups = sprites_get_band(sprite_y);
     for (unsigned int group = 0; group < SPRITE_COUNT / 8; ++group) {
+        if (coverage && !(view.mask & (group<16 ? 8u : 16u))) continue;
         unsigned int bits = groups[group];
         for (unsigned int id = group * 8; bits; bits >>= 1, ++id) {
             if (bits & 1u) draw_sprite(buffer, id, sprite_y, configs[id]);
@@ -99,7 +109,7 @@ static void render_sprites(uint16_t vga_line, uint32_t *buffer)
 #endif
 }
 
-void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
+static void render_text(uint16_t vga_line, uint32_t *buffer)
 {
     if (vga_line >= VGA_HEIGHT) {
         memset(buffer, 0, sizeof(RenderLine));
@@ -109,6 +119,8 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
     if (vga_line < VGA_ACTIVE_TOP_BORDER ||
         vga_line >= VGA_HEIGHT - VGA_ACTIVE_BOTTOM_BORDER) {
         #ifdef PICOVGA_PGA2350
+        if (coverage && view.transparent) return;
+        if (coverage) memset(coverage,1,LOGICAL_WIDTH);
         memset(buffer, text_base | (registers_get_color() >> 4), sizeof(RenderLine));
         #else
         uint32_t background =
@@ -120,7 +132,6 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
             buffer[i] = background_word;
         }
         #endif
-        render_sprites(vga_line, buffer);
         return;
     }
 
@@ -156,9 +167,15 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
 
 #ifdef PICOVGA_PGA2350
         if (cursor_visible && x == cursor_x) bits = (uint8_t)~bits;
+        if (coverage && view.transparent && bits == 0) continue;
         uint8_t *cell = (uint8_t *)buffer + x * 8u;
         for (unsigned int i = 0; i < 8; ++i) {
-            cell[i] = text_base | (bits & (0x80u >> i) ? attribute & 15u : attribute >> 4);
+            bool fg=(bits & (0x80u >> i))!=0;
+            if (coverage) {
+                if (!fg && view.transparent) continue;
+                coverage[x*8u+i]=1;
+            }
+            cell[i] = text_base | (fg ? attribute & 15u : attribute >> 4);
         }
 #else
         if (((attribute & 0x08u) != 0u) ^
@@ -180,5 +197,23 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
 #endif
     }
 
-    render_sprites(vga_line, buffer);
 }
+
+void renderer_render_scanline(uint16_t line, uint32_t *buffer)
+{
+    render_text(line,buffer);
+    render_sprites(line,buffer);
+}
+
+#ifdef PICOVGA_PGA2350
+void renderer_layers(uint16_t line,uint32_t *buffer,uint8_t *mask)
+{
+    memset(mask,0,LOGICAL_WIDTH);
+    coverage=mask;
+    for (unsigned i=0;i<2;i++)
+        if (view.mask&(2u<<i)) layers_draw_bg(i,line/2,&view,(uint8_t *)buffer,mask);
+    if (view.mask&24) render_sprites(line,buffer);
+    if (view.mask&32) render_text(line,buffer);
+    coverage=NULL;
+}
+#endif
