@@ -72,16 +72,12 @@ static uint32_t *prepare_line(uint16_t line, uint8_t index)
         renderer_layers(line,rendered_line,coverage);
         uint16_t backdrop=frame_colors[renderer_backdrop()];
         if (hi) {
-            uint8_t bitmap_rows[2 * 640];
-            layers_copy_bitmap_rows(line, true, bitmap_rows);
             b[0]=a[0];
             layers_pack_hires_pair(&view,line,(uint8_t *)rendered_line,coverage,
-                                   bitmap_rows,frame_colors,backdrop,a+1,b+1);
+                                   frame_colors,backdrop,a+1,b+1);
             return a;
         }
-        uint8_t bitmap_row[320 * sizeof(uint16_t)];
-        layers_copy_bitmap_rows(line, false, bitmap_row);
-        layers_pack_lowres(&view,line,(uint8_t *)rendered_line,coverage,bitmap_row,
+        layers_pack_lowres(&view,line,(uint8_t *)rendered_line,coverage,
                            frame_colors,backdrop,a+1);
     } else {
         renderer_render_scanline(line, rendered_line);
