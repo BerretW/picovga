@@ -71,12 +71,13 @@ static uint32_t *prepare_line(uint16_t line, uint8_t index)
     } else if (view.mode) {
         renderer_layers(line,rendered_line,coverage);
         uint16_t backdrop=frame_colors[renderer_backdrop()];
-        layers_pack(&view,line,(uint8_t *)rendered_line,coverage,frame_colors,backdrop,a+1);
         if (hi) {
             b[0]=a[0];
-            layers_pack(&view,line+1,(uint8_t *)rendered_line,coverage,frame_colors,backdrop,b+1);
+            layers_pack_hires_pair(&view,line,(uint8_t *)rendered_line,coverage,
+                                   frame_colors,backdrop,a+1,b+1);
             return a;
         }
+        layers_pack_lowres(&view,line,(uint8_t *)rendered_line,coverage,frame_colors,backdrop,a+1);
     } else {
         renderer_render_scanline(line, rendered_line);
         vga_pack_indices((const uint8_t *)rendered_line, frame_colors, a+1);

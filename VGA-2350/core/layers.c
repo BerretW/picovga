@@ -299,49 +299,61 @@ void layers_draw_bg(unsigned bg, unsigned y, const LayerView *v, uint8_t *idx, u
     }
 }
 
-static inline uint32_t hi_pair(unsigned x, const volatile uint8_t *h, const uint8_t *idx,
-                               const uint8_t *cov, const uint16_t *colors, uint16_t backdrop,
-                               bool show)
-{
-    if (!cov[x] && show)
-        return rgb332[h[2 * x]] | ((uint32_t)rgb332[h[2 * x + 1]] << 9);
-    uint32_t c = cov[x] ? colors[idx[x]] : backdrop;
-    return c | (c << 9);
-}
-
 static inline uint32_t lo_pixel(unsigned x, const volatile uint16_t *l, const uint8_t *idx,
                                 const uint8_t *cov, const uint16_t *colors, uint16_t backdrop)
 {
     return cov[x] ? colors[idx[x]] : l ? (l[x] & 511u) : backdrop;
 }
 
-void layers_pack(const LayerView *v, unsigned y, const uint8_t *idx, const uint8_t *cov,
-                 const uint16_t *colors, uint16_t backdrop, uint32_t *out)
+static inline void hi_pair_rows(unsigned x, const volatile uint8_t *h, const uint8_t *idx,
+                                const uint8_t *cov, const uint16_t *colors, uint16_t backdrop,
+                                bool show, uint32_t *first, uint32_t *second)
 {
-    bool show = (v->mask & 1) != 0;
-    if (v->mode == LAYER_RGB332) {
-        const volatile uint8_t *h = bitmap.hi + y * 640;
-        unsigned x = 0;
-        for (; x + 2 < 320; x += 3) {
-            uint32_t a = hi_pair(x, h, idx, cov, colors, backdrop, show);
-            uint32_t b = hi_pair(x + 1, h, idx, cov, colors, backdrop, show);
-            uint32_t c = hi_pair(x + 2, h, idx, cov, colors, backdrop, show);
-            *out++ = a | ((b & 511u) << 18);
-            *out++ = (b >> 9) | (c << 9);
-        }
-        uint32_t a = hi_pair(x, h, idx, cov, colors, backdrop, show);
-        uint32_t b = hi_pair(x + 1, h, idx, cov, colors, backdrop, show);
-        *out++ = a | ((b & 511u) << 18);
-        *out = b >> 9;
+    if (cov[x] || !show) {
+        uint32_t c = cov[x] ? colors[idx[x]] : backdrop;
+        *first = *second = c | (c << 9);
     } else {
-        const volatile uint16_t *l = show ? bitmap.lo + (y / 2) * 320 : NULL;
-        unsigned x = 0;
-        for (; x + 2 < 320; x += 3) {
-            *out++ = lo_pixel(x,l,idx,cov,colors,backdrop) |
-                     (lo_pixel(x+1,l,idx,cov,colors,backdrop) << 9) |
-                     (lo_pixel(x+2,l,idx,cov,colors,backdrop) << 18);
-        }
-        *out = lo_pixel(x,l,idx,cov,colors,backdrop) |
-               (lo_pixel(x+1,l,idx,cov,colors,backdrop) << 9);
+        *first = rgb332[h[2 * x]] | ((uint32_t)rgb332[h[2 * x + 1]] << 9);
+        *second = rgb332[h[640 + 2 * x]] | ((uint32_t)rgb332[h[641 + 2 * x]] << 9);
     }
+}
+
+void layers_pack_hires_pair(const LayerView *v, unsigned y, const uint8_t *idx,
+                            const uint8_t *cov, const uint16_t *colors, uint16_t backdrop,
+                            uint32_t *first, uint32_t *second)
+{
+    const volatile uint8_t *h = bitmap.hi + y * 640;
+    bool show = (v->mask & 1) != 0;
+    unsigned x = 0;
+    for (; x + 2 < 320; x += 3) {
+        uint32_t a0, a1, b0, b1, c0, c1;
+        hi_pair_rows(x, h, idx, cov, colors, backdrop, show, &a0, &a1);
+        hi_pair_rows(x + 1, h, idx, cov, colors, backdrop, show, &b0, &b1);
+        hi_pair_rows(x + 2, h, idx, cov, colors, backdrop, show, &c0, &c1);
+        *first++ = a0 | ((b0 & 511u) << 18);
+        *first++ = (b0 >> 9) | (c0 << 9);
+        *second++ = a1 | ((b1 & 511u) << 18);
+        *second++ = (b1 >> 9) | (c1 << 9);
+    }
+    uint32_t a0, a1, b0, b1;
+    hi_pair_rows(x, h, idx, cov, colors, backdrop, show, &a0, &a1);
+    hi_pair_rows(x + 1, h, idx, cov, colors, backdrop, show, &b0, &b1);
+    *first++ = a0 | ((b0 & 511u) << 18);
+    *first = b0 >> 9;
+    *second++ = a1 | ((b1 & 511u) << 18);
+    *second = b1 >> 9;
+}
+
+void layers_pack_lowres(const LayerView *v, unsigned y, const uint8_t *idx, const uint8_t *cov,
+                        const uint16_t *colors, uint16_t backdrop, uint32_t *out)
+{
+    const volatile uint16_t *l = (v->mask & 1) ? bitmap.lo + (y / 2) * 320 : NULL;
+    unsigned x = 0;
+    for (; x + 2 < 320; x += 3) {
+        *out++ = lo_pixel(x,l,idx,cov,colors,backdrop) |
+                 (lo_pixel(x+1,l,idx,cov,colors,backdrop) << 9) |
+                 (lo_pixel(x+2,l,idx,cov,colors,backdrop) << 18);
+    }
+    *out = lo_pixel(x,l,idx,cov,colors,backdrop) |
+           (lo_pixel(x+1,l,idx,cov,colors,backdrop) << 9);
 }

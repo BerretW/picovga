@@ -21,7 +21,12 @@ uint8_t layers_response(uint8_t bank);
 void layers_publish_render_peak(unsigned microseconds);
 void layers_draw_bg(unsigned bg, unsigned y, const LayerView *view, uint8_t *indices,
                     uint8_t *coverage);
-void layers_pack(const LayerView *view, unsigned y, const uint8_t *indices, const uint8_t *coverage,
-                 const uint16_t *colors, uint16_t backdrop, uint32_t *output);
+void layers_pack_lowres(const LayerView *view, unsigned y, const uint8_t *indices,
+                        const uint8_t *coverage, const uint16_t *colors,
+                        uint16_t backdrop, uint32_t *output);
+// The first row y must be even and followed by another active row.
+void layers_pack_hires_pair(const LayerView *view, unsigned y, const uint8_t *indices,
+                            const uint8_t *coverage, const uint16_t *colors,
+                            uint16_t backdrop, uint32_t *first, uint32_t *second);
 
 #endif

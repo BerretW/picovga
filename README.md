@@ -4,19 +4,17 @@ Experimentální VGA terminál pro počítač s procesorem **65C02**, postavený
 pro **Waveshare RP2040-Zero**, **Olimex PICO2-XXL** a **Pimoroni PGA2350**. PicoVGA přijímá příkazy po sběrnici
 počítače a vytváří barevný textový obraz pro VGA monitor.
 
-**Stabilní firmware pro Pimoroni PGA2350:** `pga2350-a4-stable` (API `$A4`).
-[Stáhnout pet_vga.uf2](https://raw.githubusercontent.com/BerretW/picovga/pga2350-a4-stable/firmware/pga2350-a4-stable/pet_vga.uf2).
-Na prototypu prošly funkční testy včetně šestivrstevného obrazu s pohybujícími
-se pozadími. Po nahrání vrací `PRINT PEEK(49407)` hodnotu `164`.
-
-**Vývojová verze PGA2350:** API `$A5` (165) přidává herní stereo syntezátor
-a SD na SPI0. Původní stabilní obraz A4 výše není nahrazen.
-Na prototypu uživatel potvrdil funkční zvuk a SD test včetně vytvoření
-souboru `/PGADEMO.TXT` s 12 znaky `A`. Nejde o ověření dlouhodobé
-spolehlivosti ani všech kombinací zátěže.
+**Stabilní firmware pro Pimoroni PGA2350:** API `$A5` (165).
+[Ověřený pet_vga.uf2](firmware/pga2350-a5-stable/pet_vga.uf2) je přesná
+kopie sestavení, jehož funkčnost uživatel potvrdil na prototypu. Obsahuje
+šest vrstev, stereo syntezátor a SD na SPI0. V metadatech zůstává původní
+označení `A5-dev`, protože testovaný soubor nebyl přestavěn. Potvrzení
+nezaručuje dlouhodobou spolehlivost ani všechny kombinace zátěže.
+Starší [stabilní A4](https://raw.githubusercontent.com/BerretW/picovga/pga2350-a4-stable/firmware/pga2350-a4-stable/pet_vga.uf2)
+zůstává dostupná.
 Před testem na desce viz [rozhraní zvuku a SD](docs/PicoVGA-dokumentace.md#zvuk-a-sd-pga2350-api-a5).
 Začněte [poslechovým testem bez karty](examples/pga2350-audio.bas), potom
-[testem karty a volitelným zápisem nového souboru](examples/pga2350-sd.bas).
+[testem karty, výpisem souborů a volitelným zápisem](examples/pga2350-sd.bas).
 
 > **Hardware je experimentální.** Časování a elektrická bezpečnost
 > obousměrné sběrnice dosud nejsou plně ověřené. Před vlastním zapojením

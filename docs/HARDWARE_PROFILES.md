@@ -48,9 +48,10 @@ and sync first (31.5 kHz horizontal, 60 Hz vertical). Standalone VGA and
 stereo audio have been observed on this carrier; the standalone AV test does
 not exercise the bus. The user also confirmed working sound and creation of
 `/PGADEMO.TXT` by the BASIC SD test with the development A5 bus firmware.
-This does not establish long-term reliability or performance under load.
+The user subsequently declared the tested A5 firmware stable. This does not
+establish long-term reliability or performance under every load.
 
-The development A5 profile expects 3.3 V SD logic and a common ground. No
+The A5 profile expects 3.3 V SD logic and a common ground. No
 card-detect or write-protect contact is assumed. The card is optional: boot,
 graphics and the synthesizer do not depend on successful card initialization.
 

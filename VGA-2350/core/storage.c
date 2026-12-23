@@ -244,10 +244,11 @@ static uint8_t execute(Request *q)
     }
     default: break;
     }
-    if (q->op < ST_UNMOUNT || q->op > ST_DIR_END) return ST_BAD_PACKET;
+    if (q->op < ST_UNMOUNT || q->op > ST_REMOVE) return ST_BAD_PACKET;
     if (owner != ST_FILE) return ST_WRONG_OWNER;
     switch (q->op) {
     case ST_OPEN_READ: case ST_CREATE: case ST_APPEND: case ST_STAT: case ST_DIR_OPEN:
+    case ST_REMOVE:
         if (!path_valid(q)) return ST_BAD_PATH;
         break;
     case ST_READ: case ST_WRITE:
@@ -288,6 +289,12 @@ static uint8_t execute(Request *q)
         uploading = false;
         entry(&info);
         return ST_OK;
+    case ST_REMOVE:
+        if (file_open || dir_open) return ST_HANDLE;
+        if ((e = fat_result(f_stat((char *)p, &info))) != 0) return e;
+        if (info.fattrib & AM_DIR) return ST_IS_DIRECTORY;
+        uploading = false;
+        return fat_result(f_unlink((char *)p));
     case ST_DIR_OPEN:
         if (dir_open) return ST_HANDLE;
         e = fat_result(f_opendir(&dir, (char *)p));

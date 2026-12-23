@@ -431,7 +431,7 @@ static void test_layers(void)
     seek(0,153598); gfx(5,NULL,0); assert(layers_response(2)==0x23);
     gfx(5,NULL,0); assert(layers_response(2)==1);
     gfx(5,NULL,0); assert(layers_response(1)==GFX_INVALID);
-    layers_pack(&v,479,(uint8_t*)line,cov,colors,0,words);
+    layers_pack_lowres(&v,479,(uint8_t*)line,cov,colors,0,words);
     assert(sample(words,318)==511 && sample(words,319)==vga_dac_color(1,2,3));
     seek(0,153596);
     uint8_t bad[]={0,0,0x80,0};
@@ -440,7 +440,7 @@ static void test_layers(void)
 
     // Bottom two physical rows have distinct RGB332 pixels, including x=639.
     setup[0]=2; gfx(0,setup,3); gfx(2,NULL,0); renderer_begin_frame(colors);
-    v=renderer_view(); words[214]=0xabcdef;
+    v=renderer_view();
     for (unsigned y=478;y<480;y++) {
         seek(0,y*640);
         for (unsigned x=0;x<640;x+=128) {
@@ -448,13 +448,27 @@ static void test_layers(void)
             for (unsigned i=0;i<128;i++) block[i]=(uint8_t)(x+i+y);
             gfx(4,block,128);
         }
-        layers_pack(&v,y,(uint8_t*)line,cov,colors,0,words);
-        for (unsigned x=0;x<640;x++) {
-            uint8_t c=(uint8_t)(x+y);
-            static const unsigned blue[]={0,2,5,7};
-            assert(sample(words,x)==vga_dac_color(c>>5,(c>>2)&7,blue[c&3]));
+    }
+    uint32_t first[215], second[215];
+    for (unsigned pattern=0;pattern<4;pattern++) {
+        v.mask = pattern & 1;
+        for (unsigned x=0;x<320;x++) {
+            ((uint8_t *)line)[x] = (uint8_t)(x * 37);
+            cov[x] = pattern < 2 ? 0 : (uint8_t)(x % 3 != 0);
         }
-        assert(words[214]==0xabcdef && (words[213]>>9)==0);
+        first[214]=second[214]=0xabcdef;
+        layers_pack_hires_pair(&v,478,(uint8_t *)line,cov,colors,123,first,second);
+        for (unsigned row=0;row<2;row++) {
+            for (unsigned x=0;x<640;x++) {
+                uint8_t c=(uint8_t)(x+478+row);
+                static const unsigned blue[]={0,2,5,7};
+                unsigned expected = cov[x/2] ? colors[((uint8_t *)line)[x/2]] :
+                    v.mask ? vga_dac_color(c>>5,(c>>2)&7,blue[c&3]) : 123;
+                assert(sample(row ? second : first,x)==expected);
+            }
+        }
+        assert(first[214]==0xabcdef && second[214]==0xabcdef);
+        assert((first[213]>>9)==0 && (second[213]>>9)==0);
     }
     // At the origin two map cells, two sprite groups, and the HUD overlap.
     uint8_t cell[]={1,2}, tile[32];

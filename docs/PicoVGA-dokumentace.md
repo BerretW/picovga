@@ -37,9 +37,10 @@ nejsou další režimy registru COLOR ani příkazy pro zvuk.
   Na prototypu byly ověřeny také sprity s paletami a A4 bitmapa a šest
   vrstev s paralaxou. Počet ID nezaručuje časovou rezervu pro jejich
   současné vykreslení.
-- Vývojové A5 přidává zvuk a SD pro PGA2350. Uživatel potvrdil funkční
-  zvuk a vytvoření souboru `/PGADEMO.TXT` SD testem. Dlouhodobá
-  spolehlivost a provoz při všech kombinacích zátěže ověřeny nejsou.
+- Uživatel prohlásil ověřený firmware A5 pro PGA2350 za stabilní. Potvrdil
+  funkční zvuk, vrstvy a SD; dlouhodobá spolehlivost a provoz při všech
+  kombinacích zátěže ověřeny nejsou. Stabilní soubor je přesnou kopií
+  testovaného sestavení a v metadatech proto stále nese `A5-dev`.
   HDMI není implementováno.
 
 
@@ -141,8 +142,8 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+11` | `$C0FB` | SPR_Y | Pracovní souřadnice Y | Pracovní Y |
 | `BA+12` | `$C0FC` | SPR_VISIBLE | 0 = skrýt, nenulová hodnota = zobrazit | Pracovní viditelnost (0/1) |
 | `BA+13` | `$C0FD` | SPR_APPLY / STATUS | Jen zápis 1 potvrdí X, Y a viditelnost najednou, bez změny bitmapy | Výsledek posledního výběru nebo potvrzení: 0 OK, 1 neplatné ID, 2 poloha mimo obraz |
-| `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafiky, 2 = načtený bajt, 3 = čas rendereru. Vývojové A5 přidává 4–6 = SD, 7 = audio, 8 = diagnostika sběrnice. Ostatní ignoruje. | Obsah vybrané banky; v bance 0 vždy 255 |
-| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | Vývojový `$A5` (165), stabilní `$A4` (164), nikoli ID zvolené palety |
+| `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafiky, 2 = načtený bajt, 3 = čas rendereru. A5 přidává 4–6 = SD, 7 = audio, 8 = diagnostika sběrnice. Ostatní ignoruje. | Obsah vybrané banky; v bance 0 vždy 255 |
+| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | `$A5` (165) nebo starší `$A4` (164), nikoli ID zvolené palety |
 
 Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Ve starém
 osmiregistrovém firmwaru může jít o alias CONTROL (bit 7 = 0), nikoli
@@ -372,63 +373,511 @@ podporuje API 163 až 165; úspěšný průchod vypíše `PASS: 16 PORTS, MAX ID
 
 ## Zvuk a SD (PGA2350, API A5)
 
-Všechny příkazy se zapisují do `BA+0` jako `27,skupina,op,N,data[N]`.
-Skupina **9** je šestihlasý stereo syntezátor, **10** je SD. Uvnitř dat je
-`27` běžný bajt. Během jednoho paketu nevkládejte znaky terminálu. Pro čtení
-výsledku vyberte banku zápisem do `BA+14` a čtěte tentýž port. PEEK
-nespotřebovává data. Po skončení vyberte banku 0. Zápis do `BA+15` stále
-vybírá textovou paletu, nikoli periférii.
+Tato část platí pro **sběrnicový firmware PGA2350 API `$A5`** (165), nikoli
+pro stabilní A4 ani pro samostatný AV test. Ověřte `PRINT PEEK(49407)`:
+při výchozím `BA=49392` musí vrátit 165. Jinou adresu nastavte podle
+dekodéru hostitele. Karta není nutná pro start,
+obraz ani zvuk.
 
-Karta není potřebná pro start ani pro zvuk. Přístup do souborů FAT16/32
-a přímé čtení/zápis sektorů se navzájem vylučují. Nepoužívejte RAW zápis
-na kartě s důležitými daty. Před vyjmutím dokončete zápisy a odpojte svazek.
-Fyzický reset ani odpojení napájení nejsou náhradou za sync/close.
-Formáty SD příkazů a návratové stavy popisuje [ovladač SD](PGA2350-SD.md).
+Na prototypu uživatel potvrdil funkční zvuk a vytvoření souboru SD testem.
+Není tím prokázána kompatibilita všech karet, dlouhodobá spolehlivost ani
+časové rezervy při všech kombinacích zátěže.
 
-**Syntezátor (skupina 9):** tři hlasy v každé skupině (0–2 a 3–5).
-Je podobný možnostmi SAA1099, ale jeho registry ani skladby nejsou přímo
-kompatibilní. Všechny 16bitové hodnoty jsou little-endian.
+Rychlá navigace: [zapojení](#zapojení-a-bezpečnost) ·
+[zvukové hlasy](#syntezátor-hlasy-a-stereo) ·
+[zvukový BASIC příklad](#zvuk-obálka-a-příklady-paketů) ·
+[stav SD a postup operace](#sd-režimy-stav-a-řízení-operace) ·
+[příkazy SD](#sd-úplný-přehled-asynchronních-operací) ·
+[soubory a adresáře](#sd-soubory-a-adresáře) ·
+[chyby SD](#sd-chyby-a-obnova).
 
-| op | N | Data | Význam |
+### Zapojení a bezpečnost
+
+| Signál PGA2350 | Funkce |
+|---|---|
+| GP30, GP31 | PWM levý a pravý zvukový kanál |
+| GP34 | SPI0 SCK karty |
+| GP35 | SPI0 TX → MOSI/DI karty |
+| GP32 | SPI0 RX ← MISO/DO karty |
+| GP33 | CS karty, aktivní v nule |
+| GND | Společná zem podle schématu nosné desky |
+
+Použijte [schéma nosné desky](../VGA-2350/pga2350_sch.png) a
+[mapu pinů](HARDWARE_PROFILES.md#pimoroni-pga2350). SD karta i její
+signály musí pracovat s **3,3 V**; použijte externí pull-up CS. Firmware
+nemá vstup detekce karty ani ochrany proti zápisu. Před výměnou kartu
+softwarově uvolněte nebo odpojte svazek.
+
+GP30 a GP31 jsou **PWM výstupy**, nikoli přímo výstupy pro reproduktor či
+sluchátka. Připojte je přes odpovídající výstupní obvod podle schématu
+k vhodnému zesilovači; nezačínejte s vysokou hlasitostí. Výsledný analogový
+signál závisí na skutečném zapojení, filtrování a zesilovači.
+
+### Společný formát paketů
+
+Do `BA+0` se postupně zapisují jednotlivé bajty:
+
+```text
+27, skupina, op, N, data[0], ..., data[N-1]
+```
+
+`27` je ESC, skupina **9** označuje zvuk a **10** SD. `op` vybírá operaci
+a `N` udává počet *datových* bajtů, nikoli délku celé zprávy. Čísla v této
+kapitole jsou desítková, pokud není uvedeno jinak. Například
+`27,9,5,1,1` má čtyřbajtovou hlavičku a jeden datový bajt.
+
+16bitová a 32bitová čísla v datech jsou **little-endian**: nejprve nejnižší
+bajt. Hodnota 440 je `184,1`, protože `440 = 184 + 256 × 1`. Pro číslo
+123456 je pořadí bajtů `64,226,1,0`. Uvnitř dat je i hodnota 27 obyčejný
+bajt. Paket se zpracuje až po přijetí všech `N` datových bajtů. Žádný jiný
+producent ani terminál nesmí mezi jeho bajty vložit vlastní data. Neúplný
+paket neopraví další ESC; pro přerušení použijte externí reset.
+
+Stav nebo výsledek se čte výběrem banky: `POKE BA+14,banka`, pak
+`PEEK(BA+14)`. Samotné čtení neposouvá kurzor výsledku. Po dokončení
+programu vraťte banku 0. Zápis do `BA+15` stále vybírá *textovou paletu*;
+čtení téhož registru vrací ID API.
+
+### Syntezátor: hlasy a stereo
+
+Syntezátor má šest hlasů 0–5, rozdělených do dvou skupin:
+
+| Skupina | Hlasy | Společné prostředky |
+|---:|---|---|
+| 0 | 0, 1, 2 | generátor šumu 0 a obálka 0 |
+| 1 | 3, 4, 5 | generátor šumu 1 a obálka 1 |
+
+Každý hlas má vlastní frekvenci, levou a pravou hlasitost a příznaky tónu,
+šumu a obálky. Základní tón je obdélníkový. Šum i obálku sdílejí všechny
+hlasy příslušné skupiny, které je mají zapnuté. Možnostmi připomíná SAA1099,
+ale **není s ním kompatibilní registry ani daty skladeb**. Nejde o WAV
+přehrávač ani o přímý přenos uživatelských PCM vzorků.
+
+| `op` | `N` | Data v pořadí | Význam |
 |---:|---:|---|---|
-| 0 | 0 | – | Ztišit a obnovit výchozí nastavení všech hlasů |
-| 1 | 5 | hlas, Hz_LO, Hz_HI, stereo, příznaky | 0 Hz vypne hlas, 1–16000 Hz jej povolí. Stereo = 16×pravá + levá (obě 0–15). Příznaky: 1 tón, 2 šum, 4 obálka skupiny, lze sčítat. |
-| 2 | 3 | skupina, Hz_LO, Hz_HI | Rychlost posuvu šumu 1–16000 Hz, skupina 0/1 |
-| 3 | 4 | skupina, tvar, krok_LO, krok_HI | Obálka: 0 náběh, 1 pokles, 2 trojúhelník; bit 7 = opakování. Jeden krok trvá 1–65535 vzorků při 32 kHz. Nastavení ji znovu spustí. |
-| 4 | 1 | skupina | Znovu spustit obálku |
-| 5 | 1 | enable | 0 mute, 1 povolit výstup; po resetu vypnuto |
+| 0 | 0 | – | ALL_OFF: ztišit a vrátit výchozí nastavení syntezátoru |
+| 1 | 5 | `hlas, Hz_LO, Hz_HI, stereo, příznaky` | Nastavení jednoho hlasu |
+| 2 | 3 | `skupina, Hz_LO, Hz_HI` | Rychlost generátoru šumu skupiny |
+| 3 | 4 | `skupina, tvar, krok_LO, krok_HI` | Nastavení a nové spuštění obálky |
+| 4 | 1 | `skupina` | Znovuspuštění stávající obálky |
+| 5 | 1 | `enable` | MASTER: 0 ztišit, 1 povolit výstup |
 
-Například `27,9,1,5,0,184,1,3,1` nastaví hlas 0 na 440 Hz jen vlevo,
-na nízkou hlasitost 3. `27,9,5,1,1` ho pak pustí. Stavová banka 7:
-dolní nibble 0 OK, 1 neznámá operace, 2 délka, 3 hodnota. Horní nibble je
-saturovaný čítač zjištěných opožděných audio bloků, nikoli počet ztracených
-vzorků. [Poslechový BASIC test](../examples/pga2350-audio.bas) spusťte
-s nízkou hlasitostí zesilovače. Postupně zkouší levý a pravý kanál,
-současné tóny a šum s obálkou; mezi kroky zadejte číslo a Enter.
-Vypíše také případnou chybu příkazu a počet opožděných bloků. Není to
-přehrávač WAV.
+Pro hlas je přípustná frekvence 0–16000 Hz; **0 hlas vypne**, včetně šumu.
+Šum má vlastní rychlost 1–16000 Hz, ale hlas používající šum musí mít
+současně nastavenou nenulovou frekvenci. Vzorkování probíhá při 32 kHz;
+nejvyšší nastavitelná frekvence tedy nemusí znít jako čistý analogový tón.
 
-[SD test](../examples/pga2350-sd.bas) nejprve pouze čte sektor 0 a
-kapacitu vypisuje jako čtyři bajty od nejnižšího. Číslem `1` lze volitelně
-vytvořit nový `/PGADEMO.TXT` a ověřit jej po odpojení a opětovném připojení
-svazku; `0` skončí bez zápisu. Existující soubor se nepřepisuje. Při chybě
-test vypíše číslo operace a diagnostiku SD a FatFs. Oba testy používají
-syntaxi interpreteru Appartus BASIC, včetně číselného vstupu.
-Test vytvoří soubor s 12 znaky `A`; před opakovaným testem zápisu je třeba
-existující soubor odstranit nebo přesunout mimo zařízení. Uživatel potvrdil
-funkční zvuk a vytvoření tohoto souboru na prototypu; neznamená to ověření
-všech SD karet, dlouhodobého provozu ani zátěže.
+`stereo = levá + 16 × pravá`, obě hodnoty 0–15. Například 7 znamená
+úroveň 7 vlevo a ticho vpravo, 112 naopak, 119 úroveň 7 v obou kanálech.
+Hodnota 0 hlas umlčí v obou kanálech; 255 je maximální nastavení obou.
+Hlasitost zesilovače nastavte nezávisle a začínejte nízko.
 
-Při zátěžovém testu sledujte současně obraz, zvuk a banku 8: je to počet
-zjištěných stavů plného RX FIFO se zablokovaným zápisem PIO (od resetu,
-nejvýše 255, více událostí se může sloučit). Není to přesný počet ztracených
-transakcí. Nenulová hodnota vyžaduje ověřit časování hostitele. Banka 3
-nadále ukazuje čas přípravy dvojice VGA řádků. Jako referenci pro porovnání
-použijte stejnou scénu na stabilním A4, ne pouze prázdnou obrazovku.
+| Bit v `příznaky` | Hodnota | Význam |
+|---:|---:|---|
+| 0 | 1 | Obdélníkový tón |
+| 1 | 2 | Šum skupiny |
+| 2 | 4 | Násobit hlasitost společnou obálkou skupiny |
+
+Hodnoty se sčítají: 1 = tón, 2 = šum, 3 = tón a šum, 5 = tón s obálkou,
+6 = šum s obálkou, 7 = tón i šum s obálkou. Bez bitu 0 nebo 1 není
+zdroj signálu, takže samotná hodnota 4 nic nehraje. Při kombinaci tónu a
+šumu se oba signály míchají; nejde o další nezávislý hlas.
+
+Po resetu i ALL_OFF je MASTER vypnutý a všechny frekvence a hlasitosti
+hlasů jsou nulové. Výchozí rychlost obou šumů je 1000 Hz, výchozí obálka
+je náběh s krokem 320 vzorků. `MASTER 0` ztiší výstup bez vymazání
+nastavení hlasů; `MASTER 1` jej znovu povolí. ALL_OFF nastavení vymaže.
+
+### Zvuk: obálka a příklady paketů
+
+`tvar` je 0 náběh, 1 pokles, 2 trojúhelník. Přičtením 128 se tvar opakuje:
+128, 129 nebo 130. Bez opakování zůstane obálka na koncové úrovni. Má
+16 úrovní 0–15; trojúhelník stoupá a poté klesá. `krok` je 1–65535
+vzorků při 32000 vzorcích za sekundu. Například 320 vzorků je 10 ms na
+jeden krok, 1600 vzorků je 50 ms a patnáct kroků poklesu trvá přibližně
+750 ms. Nastavení obálky i příkaz TRIGGER ji spouští pro *celou skupinu*.
+
+Každý následující řádek je celý samostatný paket pro `BA+0`:
+
+```text
+27,9,0,0                    ALL_OFF
+27,9,1,5,0,184,1,119,1      hlas 0: 440 Hz, levá 7, pravá 7, tón
+27,9,5,1,1                  povolit MASTER
+27,9,1,5,0,0,0,0,0          vypnout pouze hlas 0
+27,9,5,1,0                  ztišit MASTER bez vymazání nastavení
+```
+
+Pro šum například nastavte `27,9,2,3,0,232,3` (skupina 0, 1000 Hz)
+a hlas `27,9,1,5,0,184,1,119,2`. Pro tón s klesající obálkou nastavte
+`27,9,3,4,0,1,64,6` (skupina 0, pokles, krok 1600) a potom hlas
+`27,9,1,5,0,184,1,119,5`. K dalšímu spuštění obálky pošlete
+`27,9,4,1,0`. Je-li MASTER vypnutý, povolte jej příkazem `27,9,5,1,1`.
+
+Následující samostatný příklad pro Appartus BASIC zahraje 440 Hz do obou
+kanálů, počká na číslo a zvuk vypne. Stav kontroluje po každém úplném
+příkazu; nastavte nízkou hlasitost zesilovače.
+
+```basic
+10 BA=49392:IF PEEK(BA+15)<>165 THEN 900
+20 POKE BA+14,7
+30 POKE BA,27:POKE BA,9:POKE BA,0:POKE BA,0:GOSUB 700
+40 POKE BA,27:POKE BA,9:POKE BA,1:POKE BA,5
+50 POKE BA,0:POKE BA,184:POKE BA,1:POKE BA,119:POKE BA,1
+60 GOSUB 700
+70 POKE BA,27:POKE BA,9:POKE BA,5:POKE BA,1:POKE BA,1
+80 GOSUB 700:PRINT "440 HZ. ENTER A NUMBER":INPUT K
+90 POKE BA,27:POKE BA,9:POKE BA,0:POKE BA,0
+100 POKE BA+14,0:END
+700 POKE BA+14,7:S=PEEK(BA+14)
+710 IF (S AND 15)=0 THEN RETURN
+720 PRINT "AUDIO ERROR. STATUS";S
+730 POKE BA,27:POKE BA,9:POKE BA,0:POKE BA,0
+740 POKE BA+14,0:END
+900 PRINT "PGA2350 API A5 REQUIRED":END
+```
+
+### Zvuk: stav a hledání závady
+
+V bance 7 je dolní čtveřice bitů **výsledek posledního úplného zvukového
+příkazu**: 0 OK, 1 neznámá operace, 2 nesprávná délka, 3 neplatná hodnota.
+Další platný zvukový příkaz hodnotu přepíše, proto po každém úplném
+příkazu znovu vyberte banku 7 a stav při diagnostice přečtěte hned. Není
+to potvrzení, že posluchač zvuk skutečně slyší.
+
+Horní čtveřice je saturovaný čítač zjištěných opožděných audio bloků
+0–15, nikoli přesný počet ztracených vzorků. Blok má 32 stereo vzorků,
+tedy přibližně 1 ms. ALL_OFF čítač vynuluje, proto jej odečtěte **před**
+ztišením tímto příkazem. `INT(PEEK(BA+14)/16)` po výběru banky 7 vypíše
+čítač; `PEEK(BA+14) AND 15` získá chybu příkazu.
+
+Je-li ticho, ověřte v tomto pořadí API 165, správnou bázi a banku 7, chybu
+po každém příkazu, nenulovou frekvenci hlasu, jeho stereo úroveň, příznaky
+a povolený MASTER. Šum potřebuje nenulovou frekvenci hlasu; klesající
+obálka může být již na nule. Potom zkontrolujte výstupní obvod a zesilovač.
+[Poslechový test](../examples/pga2350-audio.bas) postupně zkouší kanály,
+současné tóny a šum s obálkou; mezi kroky zadávejte číslo a Enter.
+
+### SD: režimy, stav a řízení operace
+
+SD podporuje dvě výlučná použití: **RAW** pro celé sektory a **FILE** pro
+soubory na FAT16/FAT32. Nelze je současně vlastnit ani automaticky přepínat.
+Než přejdete z RAW do FILE, proveďte RELEASE_RAW; opačně UNMOUNT.
+Bezpečný první krok je PROBE, který zjistí kartu, ale nevezme vlastnictví.
+Všechny sektory mají 512 bajtů. Karta se při startu automaticky neprohledává.
+
+| Banka `BA+14` | Čtená hodnota |
+|---:|---|
+| 4 | Stav: bity 0–1 fáze, bity 2–3 vlastník, bit 7 odmítnutý paket/řízení |
+| 5 | Číslo chyby služby; v IDLE, BUSY a DONE je 0 |
+| 6 | Vybraný bajt výsledku nebo metadata; výběr se čtením neposouvá |
+
+Fáze získáte jako `S AND 3`: 0 IDLE, 1 BUSY, 2 DONE, 3 ERROR. Vlastníka
+získáte jako `S AND 12`: 0 NONE, 4 RAW, 8 FILE. Například 6 znamená DONE
+s vlastníkem RAW, 10 DONE s vlastníkem FILE. Bit 7 (`S AND 128`) znamená,
+že od posledního ACK byl některý SD paket nebo řídicí příkaz odmítnut;
+nelze jej ignorovat a prohlásit celou posloupnost za úspěšnou.
+
+Postup pro **každou** asynchronní operaci uvedenou níže:
+
+1. Zkontrolujte IDLE a vhodného vlastníka; odešlete celý paket skupiny 10.
+2. V bance 4 opakovaně čtěte fázi, dokud není DONE nebo ERROR. Operace
+   může skončit dříve, než poprvé uvidíte BUSY; nevyžadujte jeho pozorování.
+3. V DONE přečtěte potřebná metadata a data. V ERROR nejprve přečtěte banku
+   5 a diagnostická metadata. Zkontrolujte také bit 7.
+4. Teprve potom odešlete ACK `27,10,0,0`. ACK zahodí výsledek a chybu,
+   vrátí IDLE a smaže bit 7; vlastníka ani rozpracovaný upload nemění.
+5. Před další operací ověřte stav a vlastníka. Při dlouhém čekání by vlastní
+   ovladač měl použít časový limit a oznámit chybu, nikoli čekat navždy.
+
+Během BUSY se jiné **SD** pakety odmítají, neřadí se do fronty. V DONE
+a ERROR zůstává výsledek zachován až do ACK; nová práce se také odmítá.
+Grafické a zvukové pakety lze posílat samostatně, ale nikdy neprokládat
+bajty dvou paketů. Banka je sdílená: před každým čtením vyberte tu správnou.
+
+### SD: ovládání výsledku a metadata
+
+Tyto čtyři příkazy skupiny 10 jsou **synchronní řízení terminálního
+výsledku**, použitelné jen v DONE nebo ERROR. Po jejich odeslání se znovu
+nečeká na BUSY/DONE:
+
+| `op` | `N` | Data | Význam |
+|---:|---:|---|---|
+| 0 | 0 | – | ACK, zahodit výsledek a přejít do IDLE |
+| 1 | 2 | `offset_LO, offset_HI` | Vybrat bajt výsledku na platném offsetu od 0 |
+| 2 | 0 | – | Vybrat další bajt výsledku |
+| 3 | 1 | `index` | Vybrat metadata; kurzor výsledku se nemění |
+
+Po dokončení je v bance 6 zvolen první bajt výsledku, nebo 0, je-li
+výsledek prázdný. CURSOR i NEXT musí zůstat v mezích délky výsledku;
+nepřetáčejí se a neposkytují koncovou značku. Neplatné řízení nastaví
+bit 7 a výběr nezmění. Po META je třeba pro čtení dat opět použít CURSOR
+nebo NEXT. Příklady výběru a čtení:
+
+```text
+27,10,1,2,255,1    CURSOR na offset 511
+27,10,3,1,0        META index 0: dolní bajt délky výsledku
+```
+
+Po každém příkazu znovu zvolte banku 6 a přečtěte ji. `N=2` u CURSOR počítá
+oba bajty offsetu; `N=1` u META počítá jeden index.
+
+| Index META | Význam |
+|---:|---|
+| 0, 1 | Délka dat výsledku, dolní a horní bajt |
+| 2, 3 | Skutečně přenesený počet bajtů, dolní a horní bajt |
+| 4 | Příznaky: bit 0 konec souboru, bit 1 konec adresáře |
+| 5 | Původní návratový kód FatFs `FRESULT` |
+| 6 | Podrobnost chyby SD přenosu |
+
+Délku výsledku a počet přenesených bajtů neslučujte: například zápis může
+vrátit počet, ale žádná výsledná data. Nulová délka sama o sobě neznamená
+chybu ani konec souboru. Před ACK si uložte vše, co potřebujete.
+
+### SD: úplný přehled asynchronních operací
+
+V tabulce `u16` a `u32` znamenají 2 nebo 4 bajty od nejnižšího. `cesta`
+jsou přímo její ASCII bajty, bez zakončovací nuly; `N` je počet těchto
+bajtů. Pomlčka znamená `N=0`. Data výsledku jsou dostupná až v DONE.
+
+| `op` | Název | Data | Vlastník před operací a výsledek |
+|---:|---|---|---|
+| 16 | PROBE | – | NONE; inicializace, výsledek = počet sektorů `u32`, zůstává NONE |
+| 17 | CLAIM_RAW | – | NONE → RAW; nové ověření, výsledek = počet sektorů `u32` |
+| 18 | RELEASE_RAW | – | RAW → NONE po synchronizaci |
+| 19 | RAW_READ | `LBA:u32` | RAW; výsledek = 512 bajtů sektoru, počet 512 |
+| 20 | RAW_WRITE | `LBA:u32` | RAW; zápis všech 512 připravených bajtů, počet 512 |
+| 24 | BEGIN | – | RAW nebo FILE; zahájit nový prázdně označený upload |
+| 25 | UPLOAD | `offset:u16, data[1..128]` | RAW nebo FILE; vložit část do 512bajtového bufferu |
+| 32 | MOUNT | – | NONE → FILE; připojit FAT16/32, výsledek = počet sektorů `u32` |
+| 33 | UNMOUNT | – | FILE → NONE; zavřít otevřený soubor/adresář a synchronizovat |
+| 34 | OPEN_READ | cesta | FILE; otevřít existující soubor pro čtení od začátku |
+| 35 | CREATE | cesta | FILE; vytvořit **nový** soubor pro zápis, existující nepřepsat |
+| 36 | APPEND | cesta | FILE; otevřít pro přidávání, případně vytvořit |
+| 37 | READ | `délka:u16` | FILE; číst 1–512 bajtů do výsledku, počet a EOF v metadatech |
+| 38 | WRITE | `délka:u16` | FILE; zapsat prvních 1–512 připravených bajtů, počet v metadatech |
+| 39 | SEEK | `pozice:u32` | FILE; absolutní pozice nejvýše na konec otevřeného souboru |
+| 40 | SYNC | – | FILE; zapsat změny otevřeného souboru a synchronizovat kartu |
+| 41 | CLOSE | – | FILE; synchronizovat a zavřít otevřený soubor |
+| 42 | STAT | cesta | FILE; získat záznam existující položky |
+| 43 | DIR_OPEN | cesta | FILE; otevřít procházení adresáře, včetně `/` |
+| 44 | DIR_NEXT | – | FILE; další záznam, nebo příznak konce adresáře |
+| 45 | DIR_END | – | FILE; ukončit procházení adresáře |
+| 46 | REMOVE | cesta | FILE; nevratně smazat existující soubor |
+
+Ke každému řádku tabulky patří výše uvedený postup IDLE → DONE/ERROR →
+výsledek/diagnostika → ACK. `N` pro UPLOAD je `2 + počet datových bajtů`,
+nejvýše 130. Následující seznam ukazuje celé pakety, ne jednu souvislou
+zprávu; mezi řádky se musí čekat a potvrzovat:
+
+```text
+27,10,16,0                  PROBE
+27,10,17,0                  CLAIM_RAW
+27,10,19,4,0,0,0,0          RAW_READ sektoru LBA 0
+27,10,18,0                  RELEASE_RAW
+```
+
+Po PROBE či CLAIM_RAW má výsledek čtyři bajty počtu sektorů. Appartus BASIC
+počítá se znaménkovými 16bitovými hodnotami, proto bezpečně vypište všechny
+čtyři bajty zvlášť, jako [SD test](../examples/pga2350-sd.bas); nepokoušejte
+se celý 32bitový počet složit do jedné jeho číselné proměnné.
+RAW_READ LBA 0 kartu nemění. Bajty 510 a 511 bývají 85 a 170, ale nejsou
+univerzálním důkazem správného nebo podporovaného souborového systému.
+
+Následující samostatný příklad pro Appartus BASIC provede pouze PROBE.
+Vypíše čtyři bajty kapacity v pořadí od nejnižšího, přečte diagnostiku při
+chybě a potvrdí výsledek. Na kartu nezapisuje. Pro stručnost nemá časový
+limit čekání; v hotovém ovladači jej doplňte.
+
+```basic
+10 BA=49392:IF PEEK(BA+15)<>165 THEN 900
+20 POKE BA+14,4:S=PEEK(BA+14)
+30 IF S<>0 THEN 910
+40 POKE BA,27:POKE BA,10:POKE BA,16:POKE BA,0
+50 POKE BA+14,4
+60 S=PEEK(BA+14)
+70 IF (S AND 3)<2 THEN 60
+80 IF (S AND 128)<>0 THEN 800
+90 IF (S AND 3)=3 THEN 850
+100 PRINT "SECTOR COUNT BYTES, LOW TO HIGH:"
+110 FOR X=0 TO 3
+120 POKE BA,27:POKE BA,10:POKE BA,1:POKE BA,2
+130 POKE BA,X:POKE BA,0
+140 POKE BA+14,6:PRINT PEEK(BA+14)
+150 NEXT X
+160 POKE BA,27:POKE BA,10:POKE BA,0:POKE BA,0
+170 POKE BA+14,0:END
+800 PRINT "SD PACKET REJECTED":GOTO 850
+850 POKE BA+14,5:E=PEEK(BA+14):PRINT "SD ERROR";E
+860 POKE BA,27:POKE BA,10:POKE BA,3:POKE BA,1:POKE BA,5
+862 POKE BA+14,6:PRINT "FATFS ERROR";PEEK(BA+14)
+864 POKE BA,27:POKE BA,10:POKE BA,3:POKE BA,1:POKE BA,6
+866 POKE BA+14,6:PRINT "SD DETAIL";PEEK(BA+14)
+870 POKE BA,27:POKE BA,10:POKE BA,0:POKE BA,0
+880 POKE BA+14,0:END
+900 PRINT "PGA2350 API A5 REQUIRED":END
+910 POKE BA+14,0:PRINT "SD NOT IDLE OR IN USE":END
+```
+
+### SD: soubory a adresáře
+
+Přístup je k jedinému svazku FAT16 nebo FAT32, s krátkými názvy **8.3**.
+FAT12 a exFAT nejsou podporovány. Cesta musí začínat `/`, mít 1–96 ASCII
+bajtů včetně `/` a používat komponenty 1–8 znaků, případně tečku a příponu
+1–3 znaky. Jsou povolena písmena, číslice a znaky
+``_-$~!#%&'()@^`{}``; písmena ve FAT nerozlišují velikost. Nejsou povoleny
+mezery, prázdné komponenty, `.` a `..`, označení disku ani koncové `/`
+kromě samotného kořene `/`. Názvy existujících položek vracené kartou jsou
+v OEM CP437; dlouhé názvy se nepoužívají.
+
+Například `/PGADEMO.TXT` má 12 bajtů a OPEN_READ je:
+
+```text
+27,10,34,12,47,80,71,65,68,69,77,79,46,84,88,84
+```
+
+Postup čtení: MOUNT → ACK → OPEN_READ → ACK → READ požadované délky →
+v DONE zjistit délku a EOF → přečíst platné bajty → ACK. READ opakujte
+podle potřeby. Pak CLOSE → ACK → UNMOUNT → ACK. READ může vrátit méně
+bajtů, než bylo požadováno, včetně nuly; sledujte skutečnou délku a EOF
+z META. Je-li nastaven EOF, úspěšné čtení skončilo na konci souboru.
+
+Postup bezpečného vytvoření: MOUNT → CREATE → BEGIN → UPLOAD → WRITE →
+SYNC → CLOSE → UNMOUNT; za každou asynchronní operací následuje její
+výsledek a ACK. CREATE při existujícím jméně selže, soubor nepřepíše.
+APPEND naopak zapisuje na konec, případně soubor vytvoří. Otevřen může
+být jeden soubor; před změnou režimu čtení/zápis jej zavřete. APPEND
+nepovoluje SEEK jinam než na konec. Současně může být otevřen jeden
+iterátor adresáře.
+
+STAT a DIR_NEXT vracejí záznam: bajt 0 atributy FAT (bit 4 je adresář),
+bajty 1–4 velikost `u32` a od bajtu 5 krátký název o délce 1–12 bajtů.
+Délku názvu zjistíte z délky výsledku minus 5; není zakončen nulou.
+DIR_NEXT na konci vrátí příznak konce adresáře v META 4 a žádný záznam.
+DIR_END ukončí iterátor. REMOVE vyžaduje uzavřený soubor i adresářový
+iterátor, nepovoluje kořen ani smazání adresáře a při neexistujícím
+souboru vrací chybu FatFs. Mazání souboru je nevratné; při výpadku či
+chybě I/O není zaručen návrat do původního stavu. Firmware neumí
+formátovat, přejmenovávat ani vytvářet nebo mazat adresáře; časové údaje
+nepoužívají skutečné hodiny.
+
+REMOVE je novější rozšíření A5: starší firmware se stejným API
+ID `165` jej může odmítnout jako neznámou operaci. Pro mazání nahrajte
+nově sestavený firmware; samotné API ID podporu REMOVE nepotvrzuje.
+
+### SD: příprava zápisu a ochrana dat
+
+Upload je sdílený pracovní buffer, **nikoli automatická cache zápisu**:
+BEGIN označí všechny pozice za nedodané, UPLOAD dodá 1–128 bajtů na
+offset `u16`. Rozsah musí skončit nejpozději na offsetu 511; části se
+mohou překrývat. WRITE délky `n` vyžaduje dodané všechny bajty 0 až
+`n-1`. RAW_WRITE vyžaduje všech 512 bajtů: například čtyři UPLOAD po
+128 bajtech na offsety 0, 128, 256 a 384. Každý UPLOAD má `N=130`.
+
+Zápis předaný zařízení nebo souborovému systému spotřebuje připravená
+data i při chybě či částečném zápisu. Před dalším zápisem vždy znovu
+BEGIN a UPLOAD; data z minulého čtení ani zápisu se automaticky nepovažují
+za připravená. Operace jako READ, RAW_READ, úspěšné otevření či zavření,
+STAT a DIR_NEXT pracovní oblast také používají nebo zneplatňují.
+Po WRITE kontrolujte nejen chybu, ale i skutečný počet přenesených bajtů.
+
+**RAW_WRITE přepisuje přímo sektor karty**, včetně případné tabulky oddílů,
+FAT nebo uživatelských dat. Nezkoušejte jej na kartě s cenným obsahem;
+použijte zálohu a samostatnou testovací kartu. Ani úspěšný zápis není
+náhradou za SYNC/CLOSE/UNMOUNT nebo RELEASE_RAW před odpojením.
+Reset, výpadek napájení a vytažení karty nejsou transakční návrat zpět:
+i nepotvrzený zápis se již mohl částečně projevit. Při chybě jej automaticky
+neopakujte.
+
+### SD: chyby a obnova
+
+| Banka 5 | Význam |
+|---:|---|
+| 0 | OK |
+| 1 | Neznámá operace nebo nesprávný paket |
+| 2 | Nesprávný vlastník / režim |
+| 3 | Hodnota nebo rozsah mimo povolené meze |
+| 4 | Chybějící či neúplný upload |
+| 5 | Neplatná cesta |
+| 6 | Soubor nebo adresář není otevřen, je již otevřen či má nesprávný režim |
+| 7 | Chyba I/O; karta a otevřené prostředky byly zneplatněny |
+| 8 | Chyba FatFs; podrobnost je `FRESULT` v META 5 |
+| 9 | Připojený souborový systém není podporován |
+| 10 | Není místo, zapsáno 0 bajtů |
+| 11 | Částečný zápis; skutečný počet je v META 2–3 |
+| 12 | REMOVE míří na adresář, nikoli soubor |
+
+META 6 upřesňuje přenos SD: 0 OK, 1 nepřipraveno, 2 rozsah, 3 timeout,
+4 chyba protokolu, 5 nepodporováno, 6 odmítnutá data, 7 zrušeno,
+8 neplatný argument. Například chyba služby 8 a FatFs 8 při CREATE
+znamená, že soubor již existuje; nedošlo k jeho nahrazení. Neúspěšný MOUNT
+může místo toho uvést jiný FatFs kód, například nepodporovaný či
+nerozpoznaný formát.
+
+Časté hodnoty `FRESULT` v META 5: 4 soubor neexistuje, 5 neexistuje cesta,
+6 neplatný název, 7 přístup zamítnut nebo plný adresář, 8 soubor existuje,
+13 nebyl nalezen platný FAT svazek. Nezaměňujte je s číslem chyby služby
+v bance 5 ani s detailním kódem SD v META 6.
+
+V ERROR nejprve zapište diagnostiku a skutečný počet, potom ACK. Chyba I/O
+zahodí vlastníka, otevřené prostředky i upload; pro další práci je nutný
+nový PROBE, CLAIM_RAW nebo MOUNT. U ostatních chyb si po ACK ověřte
+vlastníka: může zůstat FILE nebo RAW a vyžadovat UNMOUNT či RELEASE_RAW.
+Karta nemá spolehlivý asynchronní příznak přítomnosti: její vytažení se
+projeví až dalším PROBE nebo neúspěšným I/O.
+
+### SD: BASIC test a kontrola na zařízení
+
+[SD test](../examples/pga2350-sd.bas) zjistí kapacitu, přečte sektor 0
+bez zápisu a vypíše položky kořenového adresáře jako `[FILE]` a `[DIR]`.
+Výpis nepřechází do podadresářů; znaky mimo tisknutelné ASCII zobrazuje
+jako `?`. Po 15 položkách lze výpis pokračovat volbou `1` nebo ukončit
+volbou `0`. Poté zjistí, zda existuje `/PGADEMO.TXT`:
+
+- `0` ukončí test bez změny souborů.
+- `1` vytvoří soubor s 12 znaky `A`; pokud již existuje, nejprve
+  požádá o potvrzení jeho smazání.
+- `2` u existujícího souboru nabídne jeho smazání po dalším potvrzení.
+
+Potvrzení `1` na otázku `DELETE /PGADEMO.TXT?` soubor **nevratně smaže**;
+jiná odpověď akci zruší. Přepis je smazání a nové vytvoření, **není
+atomický**: chyba nebo výpadek mohou zanechat soubor smazaný či neúplný.
+Zálohujte data a používejte testovací kartu. Stejnojmenný adresář test
+nesmaže. K mazání a přepisu je nutný nový A5 firmware s REMOVE.
+
+Po vytvoření test provede SYNC, CLOSE a UNMOUNT, svazek znovu připojí a
+obsah porovná. Očekávaný výsledek je `SYNC, REMOUNT AND READBACK OK`;
+karta se fyzicky nevyjímá. Při chybě test vypíše číslo operace, chybu
+služby, FatFs a SD detail a podle vlastníka se pokusí prostředky uvolnit.
+Uživatel potvrdil funkčnost firmwaru na prototypu; podrobný rozsah
+hardwarové zkoušky mazání a přepisu nebyl zaznamenán.
+
+### Společná zátěž obrazu, zvuku a SD
+
 V [demu vrstev](../examples/pga2350-layers.bas) zvolte na A5 **6**, potom
 lowres nebo hires. Program použije šest hlasů, posouvá obě mapy a opakovaně
-**pouze čte** sektor 0. Po skončení má být počet výpadků zvuku i RX stallů 0.
-V hires sdílí L0 stránku s lowres – přepnutí úmyslně nepřevádí její obsah.
+**pouze čte** sektor 0. Sledujte obraz, zvuk a vypsané čítače. Banka 7
+obsahuje zjištěné opožděné audio bloky; banka 8 počet zjištěných stavů
+plného RX FIFO se zablokovaným zápisem PIO od resetu, nejvýše 255. Více
+událostí se může sloučit, takže nejde o přesný počet ztracených transakcí.
+Nenulové hodnoty vyžadují další ověření; cílem testu jsou obě hodnoty 0.
+
+Na prototypu uživatel po předchozích potížích se synchronizací potvrdil
+funkčnost vrstev ve všech režimech, včetně hires. Přesná verze ověřeného
+sestavení ani časové rezervy pro všechny scény nebyly zaznamenány.
+Pro oddělení vlivu jednotlivých zátěží nabízí demo
+na A5 také volby **7** (jen hires a pohyb vrstev), **8** (hires a šest
+hlasů bez SD) a **9** (hires a čtení SD bez zapnutého zvuku). Stejně jako
+volba 6 provedou 64 kroků, zaznamenají navzorkované maximum z banky 3 a
+vrátí se do lowres. Před každým pokusem resetujte zařízení a poznamenejte
+poruchy a vypsané čítače; při rozpadlém obrazu může být nutný další reset.
+Testy 6 a 9 kartu pouze čtou.
+
+Banka 3 udává čas přípravy dvojice VGA řádků. Porovnávejte stejnou scénu
+na stabilním A4, nikoli pouze prázdnou obrazovku. V hires sdílí L0 stránku
+s lowres; přepnutí obsah úmyslně nepřevádí.
+
+Další implementační podrobnosti a hostitelské testy SD jsou v anglickém
+[PGA2350 SD programming guide](PGA2350-SD.md).
 
 ## Bitmapa a šest vrstev (PGA2350, API A4)
 

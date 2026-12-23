@@ -222,6 +222,62 @@ class Storage(unittest.TestCase):
         self.run_op(38, u16(1), error=10)
         self.assertEqual(self.meta[2:4], u16(0))
 
+    def test_remove_file(self):
+        for bits in (16, 32):
+            with self.subTest(bits=bits):
+                self.card = Card(bits)
+                self.run_op(46, b"/PGADEMO.TXT", error=2)
+                self.run_op(32)
+                path = b"/PGADEMO.TXT"
+                self.run_op(35, path)
+                self.upload(b"original")
+                self.run_op(38, u16(8))
+                self.run_op(46, path, error=6)
+                self.run_op(41)
+                self.run_op(43, b"/")
+                self.run_op(46, path, error=6)
+                self.run_op(45)
+                self.run_op(46, b"/", error=5)
+                self.run_op(46, b"/../PGADEMO.TXT", error=5)
+                self.run_op(46, b"/SUB", error=12)
+                self.assertEqual(self.run_op(42, path)[1:], u32(8) + b"PGADEMO.TXT")
+                self.run_op(46, path)
+                self.run_op(33)
+                self.run_op(32)
+                self.run_op(42, path, error=8)
+                self.assertEqual(self.meta[5], 4)
+                self.run_op(46, path, error=8)
+                self.assertEqual(self.meta[5], 4)
+                self.run_op(35, path)
+                self.upload(b"replacement")
+                self.run_op(38, u16(11))
+                self.run_op(41)
+                self.run_op(33)
+                self.run_op(32)
+                self.run_op(34, path)
+                self.assertEqual(self.run_op(37, u16(20)), b"replacement")
+                self.run_op(33)
+
+    def test_remove_read_only_file(self):
+        for bits in (16, 32):
+            with self.subTest(bits=bits):
+                self.card = Card(bits)
+                self.run_op(32)
+                path = b"/KEEP.TXT"
+                self.run_op(35, path)
+                self.upload(b"keep")
+                self.run_op(38, u16(4))
+                self.run_op(41)
+                self.run_op(33)
+                root = self.card.data if bits == 32 else self.card.data - 2
+                self.card.sectors[root][32 + 11] |= 1
+                self.run_op(32)
+                self.run_op(46, path, error=8)
+                self.assertEqual(self.meta[5], 7)
+                self.run_op(34, path)
+                self.assertEqual(self.run_op(37, u16(4)), b"keep")
+                self.run_op(33)
+
     def test_failed_sync_removal_and_bad_frames(self):
         self.run_op(25, bytes(131), error=1)
         self.run_op(32)
