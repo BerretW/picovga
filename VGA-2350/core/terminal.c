@@ -9,22 +9,19 @@
 
 static uint8_t current_attribute(void)
 {
-    return (uint8_t)((registers_get_color() & 0x77u) |
-                     ((registers_get_control() & CTRL_REVERSE_VIDEO) ?
-                      0x08u : 0u));
+    return text_attribute(registers_get_color(), registers_get_control() & CTRL_REVERSE_VIDEO);
 }
 
 static void set_foreground_color(uint8_t foreground)
 {
     uint8_t color = registers_get_color();
-    registers_set_color((uint8_t)((color & 0x70u) | (foreground & 0x07u)));
+    registers_set_color((color & (TEXT_INDEX_MASK << 4)) | (foreground & TEXT_INDEX_MASK));
 }
 
 static void set_background_color(uint8_t background)
 {
     uint8_t color = registers_get_color();
-    registers_set_color((uint8_t)((color & 0x07u) |
-                                  ((background & 0x07u) << 4)));
+    registers_set_color((color & TEXT_INDEX_MASK) | ((background & TEXT_INDEX_MASK) << 4));
 }
 
 void terminal_clear_screen(void)
@@ -34,7 +31,7 @@ void terminal_clear_screen(void)
 
 void terminal_scroll(void)
 {
-    video_memory_scroll(registers_get_color() & 0x77u);
+    video_memory_scroll(text_attribute(registers_get_color(), false));
     registers_sync_vram();
 }
 
@@ -74,7 +71,7 @@ void terminal_putchar(uint8_t character)
             }
             video_memory_set_character((uint16_t)cursor_y * TEXT_COLUMNS + cursor_x, ' ');
             video_memory_set_attribute((uint16_t)cursor_y * TEXT_COLUMNS + cursor_x,
-                                       registers_get_color() & 0x77u);
+                                       text_attribute(registers_get_color(), false));
             registers_set_cursor(cursor_x, cursor_y);
             registers_sync_vram();
             return;

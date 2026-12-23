@@ -21,6 +21,21 @@ typedef enum {
 #endif
 } RegisterId;
 
+#ifdef PICOVGA_PGA2350
+#define TEXT_INDEX_MASK 0x0fu
+#else
+#define TEXT_INDEX_MASK 0x07u
+#endif
+
+static inline uint8_t text_attribute(uint8_t color, bool reverse)
+{
+#ifdef PICOVGA_PGA2350
+    return reverse ? (uint8_t)((color << 4) | (color >> 4)) : color;
+#else
+    return (color & 0x77u) | (reverse ? 8u : 0u);
+#endif
+}
+
 typedef struct {
     volatile uint8_t cursor_x;
     volatile uint8_t cursor_y;

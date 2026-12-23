@@ -6,12 +6,6 @@
 _Static_assert(LOGICAL_WIDTH == LINE_BUFFER_WORDS * 8u,
                "Renderer words must contain exactly one complete scanline");
 
-static unsigned int dac_bits(unsigned int level)
-{
-    // On each PGA2350 resistor ladder the lowest GPIO has the highest weight.
-    return ((level & 1u) << 2) | (level & 2u) | (level >> 2);
-}
-
 void vga_palette_row(unsigned int row, uint32_t *destination)
 {
     enum { columns = 32 };
@@ -32,7 +26,7 @@ void vga_palette_row(unsigned int row, uint32_t *destination)
             g = y % 8;
             b = (y / 8) * 4 + col / 8;
         }
-        uint32_t rgb = dac_bits(r) | (dac_bits(g) << 3) | (dac_bits(b) << 6);
+        uint32_t rgb = vga_dac_color(r, g, b);
         destination[x / VGA_PIXELS_PER_WORD] |= rgb << (9 * (x % VGA_PIXELS_PER_WORD));
     }
 }
@@ -63,3 +57,15 @@ void vga_expand_scanline(const uint32_t *source, uint32_t *destination)
         destination[output_word] = output;
     }
 }
+
+#ifdef PICOVGA_PGA2350
+void vga_pack_indices(const uint8_t *indices, const uint16_t *colors, uint32_t *destination)
+{
+    _Static_assert(LOGICAL_WIDTH % 3 == 2, "Expected two pixels in the final DMA word");
+    for (unsigned int i = 0; i < LOGICAL_WIDTH / 3; ++i, indices += 3) {
+        *destination++ = colors[indices[0]] | ((uint32_t)colors[indices[1]] << 9) |
+                         ((uint32_t)colors[indices[2]] << 18);
+    }
+    *destination = colors[indices[0]] | ((uint32_t)colors[indices[1]] << 9);
+}
+#endif

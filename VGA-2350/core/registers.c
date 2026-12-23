@@ -2,6 +2,7 @@
 
 #include "video_memory.h"
 #include "sprites.h"
+#include "text_palette.h"
 #include "../hardware/board.h"
 #include "../config/board_config.h"
 
@@ -97,7 +98,8 @@ void registers_init(void)
 #ifdef PICOVGA_PGA2350
     select_sprite(0);
     registers_store_read(REG_SPR_MAX_ID, SPRITE_COUNT - 1u);
-    registers_store_read(REG_API_ID, 0xA1);
+    text_palette_init();
+    registers_store_read(REG_API_ID, 0xA3);
 #endif
 }
 
@@ -188,7 +190,9 @@ void registers_write(uint8_t register_id, uint8_t data)
             }
             break;
         case REG_SPR_MAX_ID:
+            break;
         case REG_API_ID:
+            text_palette_select(data);
             break;
 #endif
         case REG_VRAM_ADDR_LOW:
@@ -209,9 +213,7 @@ void registers_write(uint8_t register_id, uint8_t data)
                     video_memory_set_attribute(register_state.vram_address, data);
                 } else {
                     video_memory_set_character(register_state.vram_address, data);
-                    uint8_t attribute =
-                        (uint8_t)((register_state.color & 0x77u) |
-                                  ((register_state.control & 0x02u) ? 0x08u : 0u));
+                    uint8_t attribute = text_attribute(register_state.color, register_state.control & 2u);
                     video_memory_set_attribute(register_state.vram_address, attribute);
                 }
             }
@@ -238,14 +240,14 @@ void registers_write(uint8_t register_id, uint8_t data)
             break;
         case REG_CONTROL:
             if (data == 0x80u) {
-                video_memory_clear(register_state.color & 0x77u);
+                video_memory_clear(text_attribute(register_state.color, false));
                 register_state.cursor_x = 0;
                 register_state.cursor_y = 0;
                 registers_sync_cursor();
                 registers_sync_vram();
             } else {
                 if (data & 0x80u) {
-                    video_memory_clear(register_state.color & 0x77u);
+                    video_memory_clear(text_attribute(register_state.color, false));
                     register_state.cursor_x = 0;
                     register_state.cursor_y = 0;
                     registers_sync_cursor();
@@ -261,13 +263,14 @@ void registers_write(uint8_t register_id, uint8_t data)
 void registers_reset(void)
 {
 #ifdef PICOVGA_PGA2350
+    text_palette_reset();
     select_sprite(0);
 #endif
     register_state.color = 0x02u;
     register_state.control = 0x05u;
     register_state.vram_address = 0;
     register_state.vram_select_color = false;
-    video_memory_clear(register_state.color & 0x77u);
+    video_memory_clear(text_attribute(register_state.color, false));
     register_state.cursor_x = 0;
     register_state.cursor_y = 0;
     registers_sync_cursor();
@@ -320,7 +323,7 @@ void registers_set_control(uint8_t control)
 
 void registers_clear_screen(void)
 {
-    video_memory_clear(register_state.color & 0x77u);
+    video_memory_clear(text_attribute(register_state.color, false));
     register_state.cursor_x = 0;
     register_state.cursor_y = 0;
     registers_sync_cursor();

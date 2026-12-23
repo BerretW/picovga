@@ -3,6 +3,7 @@
 #include "../config/board_config.h"
 #include "../config/video_config.h"
 #include "../core/registers.h"
+#include "../core/text_palette.h"
 #include "../graphics/renderer.h"
 #include "../graphics/vga_pixels.h"
 #include "status_led.h"
@@ -13,7 +14,7 @@
 #include "vga.pio.h"
 #include <string.h>
 
-#ifdef PICOVGA_256_SPRITES
+#if defined(PICOVGA_PGA2350) && !defined(PICOVGA_AV_TEST)
 enum { lines_per_dma = 2 };
 #else
 enum { lines_per_dma = 1 };
@@ -43,17 +44,28 @@ static uint32_t *prepare_line(uint16_t line, uint8_t index)
     return palette[line < VGA_HEIGHT ? line / (VGA_HEIGHT / VGA_PALETTE_ROWS) : VGA_PALETTE_ROWS];
 }
 #else
-static uint32_t rendered_line[LINE_BUFFER_WORDS];
+static RenderLine rendered_line;
+#ifdef PICOVGA_PGA2350
+static uint16_t frame_colors[PALETTE_COLORS];
+#endif
 static uint32_t line_buffers[LINE_BUFFER_COUNT][lines_per_dma * VGA_LINE_WORDS];
 
 static uint32_t *prepare_line(uint16_t line, uint8_t index)
 {
+#ifdef PICOVGA_PGA2350
+    if (line == 0) renderer_begin_frame(frame_colors);
+    if (line >= VGA_HEIGHT) {
+        memset(line_buffers[index], 0, sizeof(line_buffers[index]));
+        return line_buffers[index];
+    }
     renderer_render_scanline(line, rendered_line);
-    vga_expand_scanline(rendered_line, line_buffers[index]);
-#ifdef PICOVGA_256_SPRITES
+    vga_pack_indices((const uint8_t *)rendered_line, frame_colors, line_buffers[index]);
     // Text and sprites are both vertically doubled; DMA sends the second copy.
     memcpy(line_buffers[index] + VGA_LINE_WORDS, line_buffers[index],
            VGA_LINE_WORDS * sizeof(uint32_t));
+#else
+    renderer_render_scanline(line, rendered_line);
+    vga_expand_scanline(rendered_line, line_buffers[index]);
 #endif
     return line_buffers[index];
 }
@@ -163,7 +175,7 @@ void vga_core1_main(void)
         gpio_put(PICOVGA_RENDER_PROFILE_PIN, false);
 #endif
         dma_channel_wait_for_finish_blocking(dma_channel);
-#ifdef PICOVGA_256_SPRITES
+#if defined(PICOVGA_PGA2350) && !defined(PICOVGA_AV_TEST)
         // 525 is odd: the last blank line must not spill into the next frame.
         uint count = next_line == VGA_TOTAL_LINES - 1 ? 1 : lines_per_dma;
         dma_channel_set_trans_count(dma_channel, count * VGA_LINE_WORDS, false);

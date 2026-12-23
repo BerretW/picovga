@@ -3,10 +3,11 @@
 #include <stddef.h>
 
 #include "video_memory.h"
+#include "text_palette.h"
 
 static SpriteState sprite_state;
 
-#ifdef PICOVGA_256_SPRITES
+#ifdef PICOVGA_PGA2350
 // One byte per eight consecutive IDs. Core 0 owns all writes.
 static volatile uint8_t bands[(LOGICAL_HEIGHT + SPRITE_SIZE - 1) / SPRITE_SIZE][SPRITE_COUNT / 8];
 
@@ -34,6 +35,16 @@ static bool valid_sprite_id(unsigned int id)
     return id < SPRITE_COUNT;
 }
 
+#ifdef PICOVGA_PGA2350
+enum { pixel_bits = 4, pixel_mask = 15 };
+static const uint32_t nibble_mask[16] = {
+    0, 0x1000, 0x0100, 0x1100, 0x0010, 0x1010, 0x0110, 0x1110,
+    1, 0x1001, 0x0101, 0x1101, 0x0011, 0x1011, 0x0111, 0x1111
+};
+#define COLOR_PAIR(left, right) \
+    ((left) | ((right) << 4) | ((left) ? 0x0f00 : 0) | ((right) ? 0xf000 : 0))
+#else
+enum { pixel_bits = 3, pixel_mask = 7 };
 static const uint32_t nibble_mask[16] = {
     0x000u, 0x200u, 0x040u, 0x240u,
     0x008u, 0x208u, 0x048u, 0x248u,
@@ -45,6 +56,7 @@ static const uint32_t nibble_mask[16] = {
 #define COLOR_PAIR(left, right) \
     (((left) >= 1 && (left) <= 8 ? (left) - 1 + (7 << 6) : 0) | \
      ((right) >= 1 && (right) <= 8 ? ((right) - 1) * 8 + (7 << 9) : 0))
+#endif
 #define COLOR_ROW(left) \
     COLOR_PAIR(left, 0), COLOR_PAIR(left, 1), COLOR_PAIR(left, 2), \
     COLOR_PAIR(left, 3), COLOR_PAIR(left, 4), COLOR_PAIR(left, 5), \
@@ -75,19 +87,19 @@ static void sprite_receive_bitmap_byte(uint8_t offset, uint8_t data)
         volatile SpriteSpan *span =
             &sprite_state.spans[id][bank][index / 2u][index % 2u];
         uint32_t pattern = nibble_mask[data >> 4] |
-                           (nibble_mask[data & 0x0Fu] << 12);
-        span->mask = pattern * 7u;
-        span->pixels = pattern * (sprite_state.receiver_data[4] & 7u);
+                           (nibble_mask[data & 0x0Fu] << (4 * pixel_bits));
+        span->mask = pattern * pixel_mask;
+        span->pixels = pattern * (sprite_state.receiver_data[4] & pixel_mask);
     } else if (sprite_state.receiver_opcode == 0x03u &&
                offset >= 4u && offset < 4u + SPRITE_COLOR_BYTES) {
         uint8_t index = offset - 4u;
         uint8_t pair = index % 4u;
-        uint8_t shift = pair * 6u;
+        uint8_t shift = pair * (2 * pixel_bits);
         uint16_t value = color_pairs[data];
         volatile SpriteSpan *span =
             &sprite_state.spans[id][bank][index / 8u][(index / 4u) % 2u];
-        uint32_t pixels = (uint32_t)(value & 0x3Fu) << shift;
-        uint32_t mask = (uint32_t)(value >> 6) << shift;
+        uint32_t pixels = (uint32_t)(value & ((1u << (2 * pixel_bits)) - 1u)) << shift;
+        uint32_t mask = (uint32_t)(value >> (2 * pixel_bits)) << shift;
         if (pair == 0u) {
             span->mask = mask;
             span->pixels = pixels;
@@ -100,11 +112,11 @@ static void sprite_receive_bitmap_byte(uint8_t offset, uint8_t data)
 
 static void sprite_publish(uint8_t id, uint32_t config)
 {
-#ifdef PICOVGA_256_SPRITES
+#ifdef PICOVGA_PGA2350
     mark_bands(id, sprite_state.config[id], false);
 #endif
     sprite_state.config[id] = config;
-#ifdef PICOVGA_256_SPRITES
+#ifdef PICOVGA_PGA2350
     mark_bands(id, config, true);
 #endif
 }
@@ -114,7 +126,7 @@ SpriteStatus sprites_move(uint8_t id, uint16_t x, uint8_t y, bool visible)
     if (!valid_sprite_id(id)) return SPR_INVALID_ID;
     if (x >= LOGICAL_WIDTH || y >= LOGICAL_HEIGHT) return SPR_INVALID_POSITION;
     uint32_t config = sprite_state.config[id] &
-        (SPRITE_BANK | SPRITE_MULTICOLOR | (7u << SPRITE_COLOR_SHIFT));
+        ~(SPRITE_X_MASK | (255u << SPRITE_Y_SHIFT) | SPRITE_ENABLED);
     sprite_publish(id, config | x | ((uint32_t)y << SPRITE_Y_SHIFT) |
                        (visible ? SPRITE_ENABLED : 0u));
     return SPR_OK;
@@ -129,6 +141,20 @@ static void sprite_apply_packet(void)
         video_memory_define_glyph(id, &sprite_state.receiver_data[1]);
         return;
     }
+#ifdef PICOVGA_PGA2350
+    if (sprite_state.receiver_opcode == 0x07u) {
+        uint8_t palette = sprite_state.receiver_data[1];
+        if (palette < 16)
+            sprite_state.config[id] = (sprite_state.config[id] & ~SPRITE_PALETTE_MASK) |
+                                      ((uint32_t)palette << SPRITE_PALETTE_SHIFT);
+        return;
+    }
+    if (sprite_state.receiver_opcode == 0x06u) {
+        const uint8_t *p = sprite_state.receiver_data;
+        text_palette_define(p[0], p[1], p[2], p[3]);
+        return;
+    }
+#endif
     if (sprite_state.receiver_opcode == 0x05u) {
         video_memory_restore_glyph(id);
         return;
@@ -147,6 +173,9 @@ static void sprite_apply_packet(void)
     config = (uint32_t)x |
              ((uint32_t)sprite_state.receiver_data[3] << SPRITE_Y_SHIFT) |
              (sprite_state.receiver_bank ? SPRITE_BANK : 0u);
+#ifdef PICOVGA_PGA2350
+    config |= sprite_state.config[id] & SPRITE_PALETTE_MASK;
+#endif
     if (sprite_state.receiver_opcode == 0x01u) {
         config |= (uint32_t)(sprite_state.receiver_data[4] & 0x07u) <<
                   SPRITE_COLOR_SHIFT;
@@ -182,6 +211,12 @@ bool graphics_receive_byte(uint8_t data)
                 sprite_state.receiver_size = 1u + GLYPH_HEIGHT;
             } else if (data == 0x05u) {
                 sprite_state.receiver_size = 1u;
+#ifdef PICOVGA_PGA2350
+            } else if (data == 0x06u) {
+                sprite_state.receiver_size = 4u;
+            } else if (data == 0x07u) {
+                sprite_state.receiver_size = 2u;
+#endif
             } else {
                 sprite_state.receiver_state = SPRITE_RX_IDLE;
                 return true;
@@ -213,7 +248,7 @@ void sprites_reset(void)
 {
     sprite_state.receiver_state = SPRITE_RX_IDLE;
     for (unsigned int id = 0; id < SPRITE_COUNT; id++) {
-#ifdef PICOVGA_256_SPRITES
+#ifdef PICOVGA_PGA2350
         mark_bands(id, sprite_state.config[id], false);
 #endif
         sprite_state.config[id] = 0u;

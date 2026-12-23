@@ -12,10 +12,13 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 ## Funkce
 
 - Textová obrazovka **40 × 25 znaků**, VGA přibližně 640 × 480 při 60 Hz.
-- Osm přímých barev, samostatná barva textu a pozadí každé buňky.
+- PGA2350: 16 programovatelných palet po 16 barvách z 512 odstínů
+  RGB333. Jedna paleta platí pro celý text; každá buňka má vlastní index
+  popředí i pozadí. Každý sprite vybírá svou paletu nezávisle. Na ostatních deskách má
+  i text původních osm barev.
 - ASCII znaky, vlastní grafické znaky, vybrané řídicí kódy podobné PETSCII,
   inverze, kurzor a scrollování.
-- Až 16 překryvných spritů 16 × 16 bodů, jednobarevných i vícebarevných,
+- 256 překryvných spritů na PGA2350 (16 na ostatních deskách), 16 × 16 bodů, jednobarevných i vícebarevných,
   a nahrávatelné znakové dlaždice 8 × 8 přes stávající sběrnici 65C02.
 - Přímý zápis znakové paměti VRAM a barevné paměti CRAM.
 - Osm základních registrů pro 65C02 (`$C0F0–$C0F7`), na PGA2350 dalších osm pro sprity a identifikaci (`$C0F8–$C0FF`).
@@ -31,6 +34,8 @@ Podrobný popis registrů, řídicích kódů, barev, zapojení, příkladů a k
 mapy grafických znaků je v [dokumentaci PicoVGA](docs/PicoVGA-dokumentace.md).
 Pro implementaci ovladače 65C02 použijte [mapu registrů](docs/PicoVGA-dokumentace.md#adresování)
 a [bajtové formáty příkazů pro sprity a znaky](docs/PicoVGA-dokumentace.md#sprity).
+Pro barevný text na PGA2350 viz [paletové API](docs/PicoVGA-dokumentace.md#textové-palety-pga2350)
+a [vizuální test v BASICu](examples/pga2350-palettes.bas).
 
 ## Hardware
 
@@ -235,12 +240,11 @@ funkce a časová rezerva dosud nebyly ověřeny na skutečné desce; test není
 hra ani automatické ověření zápisů. Postup měření je v
 [dokumentaci](docs/PicoVGA-dokumentace.md#měření-doby-vykreslení).
 
-**Experiment pro PGA2350 – 256 spritů:** V samostatném adresáři sestavení
-nastavte `-DPICO_BOARD=pimoroni_pga2350 -DPICOVGA_256_SPRITES=ON` a sestavte
-cíl `pet_vga`. Výsledkem je `pga2350_sprites256.uf2`; standardní profil
-zůstává na 16 spritech. Formát příkazů po sběrnici se nemění.
+**PGA2350 – 256 spritů:** Standardní `pet_vga.uf2` pro
+`-DPICO_BOARD=pimoroni_pga2350` podporuje ID 0–255 bez dalšího přepínače.
+Výběr palety spritu v API `$A3` ověří [vizuální test](examples/pga2350-sprite-palettes.bas).
 
-Po nahrání experimentu spusťte [sprites256.bas](examples/sprites256.bas)
+Po nahrání firmwaru spusťte [sprites256.bas](examples/sprites256.bas)
 se správnou bází `BA` na řádku 10. Program nahraje 256 očíslovaných spritů
 (ID 0–255) do mřížky s 18 sloupci a všechny posune o osm bodů doprava.
 Při 36 a 37 spritech se nahrávání zastaví pro kontrolu začátku třetí řady;

@@ -45,15 +45,6 @@ add_executable(pet_vga
     graphics/vga_pixels.c
 )
 
-option(PICOVGA_256_SPRITES "Build experimental 256-sprite PGA2350 firmware" OFF)
-if(PICOVGA_256_SPRITES)
-    if(NOT PICO_BOARD STREQUAL "pimoroni_pga2350")
-        message(FATAL_ERROR "The 256-sprite experiment requires pimoroni_pga2350")
-    endif()
-    target_compile_definitions(pet_vga PRIVATE PICOVGA_256_SPRITES)
-    set_target_properties(pet_vga PROPERTIES OUTPUT_NAME pga2350_sprites256)
-endif()
-
 target_include_directories(pet_vga PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
 )
@@ -78,6 +69,7 @@ endif()
 
 if(PICO_BOARD STREQUAL "pimoroni_pga2350")
     target_compile_definitions(pet_vga PRIVATE PICOVGA_PGA2350)
+    target_sources(pet_vga PRIVATE core/text_palette.c)
 endif()
 
 # Assemble the same GPIO constants that the C driver uses.

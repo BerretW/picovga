@@ -8,6 +8,7 @@
 #include "../core/video_memory.h"
 #include "../font8x8.h"
 
+#ifndef PICOVGA_PGA2350
 static const uint32_t nibble_fg_mask[16] = {
     0x000u, 0x200u, 0x040u, 0x240u,
     0x008u, 0x208u, 0x048u, 0x248u,
@@ -36,6 +37,25 @@ static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
                   ((pixels >> (24u - shift)) & second_mask);
     }
 }
+#else
+static uint8_t text_base;
+
+void renderer_begin_frame(uint16_t colors[PALETTE_COLORS])
+{
+    text_base = text_palette_snapshot(colors) << 4;
+}
+
+static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
+                                    uint32_t mask, uint32_t pixels, uint8_t base)
+{
+    uint8_t *indices = (uint8_t *)buffer;
+    for (unsigned int i = 0; mask && i < 8 && x + i < LOGICAL_WIDTH; ++i) {
+        if (mask & 15u) indices[x + i] = base | (pixels & 15u);
+        mask >>= 4;
+        pixels >>= 4;
+    }
+}
+#endif
 
 static inline void draw_sprite(uint32_t *buffer, unsigned int id,
                                uint16_t sprite_y, uint32_t config)
@@ -49,7 +69,12 @@ static inline void draw_sprite(uint32_t *buffer, unsigned int id,
     uint8_t bank = (config & SPRITE_BANK) != 0u;
     const volatile SpriteSpan *spans = sprites_get_row(id, bank, (uint8_t)row);
     for (uint8_t half = 0; half < 2u; half++) {
+#ifdef PICOVGA_PGA2350
+        sprite_draw_eight(buffer, x + half * 8u, spans[half].mask, spans[half].pixels,
+                          ((config & SPRITE_PALETTE_MASK) >> SPRITE_PALETTE_SHIFT) << 4);
+#else
         sprite_draw_eight(buffer, x + half * 8u, spans[half].mask, spans[half].pixels);
+#endif
     }
 }
 
@@ -59,7 +84,7 @@ static void render_sprites(uint16_t vga_line, uint32_t *buffer)
 
     uint16_t sprite_y = vga_line >> 1;
     const volatile uint32_t *configs = sprites_get_configs();
-#ifdef PICOVGA_256_SPRITES
+#ifdef PICOVGA_PGA2350
     const volatile uint8_t *groups = sprites_get_band(sprite_y);
     for (unsigned int group = 0; group < SPRITE_COUNT / 8; ++group) {
         unsigned int bits = groups[group];
@@ -77,13 +102,15 @@ static void render_sprites(uint16_t vga_line, uint32_t *buffer)
 void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
 {
     if (vga_line >= VGA_HEIGHT) {
-        memset(buffer, 0, TEXT_COLUMNS * sizeof(*buffer));
-        render_sprites(vga_line, buffer);
+        memset(buffer, 0, sizeof(RenderLine));
         return;
     }
 
     if (vga_line < VGA_ACTIVE_TOP_BORDER ||
         vga_line >= VGA_HEIGHT - VGA_ACTIVE_BOTTOM_BORDER) {
+        #ifdef PICOVGA_PGA2350
+        memset(buffer, text_base | (registers_get_color() >> 4), sizeof(RenderLine));
+        #else
         uint32_t background =
             (registers_get_color() >> 4) & 0x07u;
         uint32_t background_half = 0x249u * background;
@@ -92,6 +119,7 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
         for (uint8_t i = 0; i < TEXT_COLUMNS; i++) {
             buffer[i] = background_word;
         }
+        #endif
         render_sprites(vga_line, buffer);
         return;
     }
@@ -126,6 +154,13 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
             bits = 0x00u;
         }
 
+#ifdef PICOVGA_PGA2350
+        if (cursor_visible && x == cursor_x) bits = (uint8_t)~bits;
+        uint8_t *cell = (uint8_t *)buffer + x * 8u;
+        for (unsigned int i = 0; i < 8; ++i) {
+            cell[i] = text_base | (bits & (0x80u >> i) ? attribute & 15u : attribute >> 4);
+        }
+#else
         if (((attribute & 0x08u) != 0u) ^
             (cursor_visible && x == cursor_x)) {
             bits = (uint8_t)~bits;
@@ -142,6 +177,7 @@ void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
             nibble_fg_mask[low_nibble] * foreground +
             nibble_bg_mask[low_nibble] * background;
         buffer[x] = high | (low << 12);
+#endif
     }
 
     render_sprites(vga_line, buffer);

@@ -6,8 +6,8 @@ Toto je programátorská příručka ke sběrnicovému firmwaru pro 65C02:
 zapojení desek se liší. `$` označuje hexadecimální číslo.
 
 Pro ovladač začněte [mapou registrů](#adresování); pro grafické příkazy
-viz [formát paketů](#sprity). Na PGA2350 používejte `pet_vga.uf2` (16 spritů)
-nebo experimentální `pga2350_sprites256.uf2` (256 ID). Samostatný
+viz [formát paketů](#sprity). Na PGA2350 používejte `pet_vga.uf2` (256 spritů).
+Samostatný
 `pga2350_av_test.uf2` sběrnici neobsluhuje: jeho 512 barev a stereo tóny
 nejsou další režimy registru COLOR ani příkazy pro zvuk.
 
@@ -124,10 +124,10 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+3` | `$C0F3` | MEM_DATA | Znak do VRAM (nastaví i atribut) nebo atribut do CRAM; posune adresu | Bajt vybrané buňky; následuje posun adresy |
 | `BA+4` | `$C0F4` | CURSOR_X | Sloupec 0–39; mimo rozsah beze změny | Aktuální sloupec |
 | `BA+5` | `$C0F5` | CURSOR_Y | Řádek 0–24; mimo rozsah beze změny | Aktuální řádek |
-| `BA+6` | `$C0F6` | COLOR | Bity 0–2 = barva textu, 4–6 = pozadí | Uložený bajt barvy |
+| `BA+6` | `$C0F6` | COLOR | PGA2350: bity 0–3 = index textu, bity 4–7 = index pozadí; ostatní profily používají bity 0–2 a 4–6 | Uložený bajt barvy |
 | `BA+7` | `$C0F7` | CONTROL | Bit 0 = kurzor, 1 = inverze, 2 = automatický LF po CR, 7 = vymazat | Uložené bity 0–6; bit 7 je vždy 0 |
 
-**Rozšíření PGA2350 (běžný i 256spritový sběrnicový firmware):**
+**Rozšíření standardního sběrnicového firmwaru PGA2350:**
 
 | Port | Příklad | Název | Zápis | Čtení |
 |---|---|---|---|---|
@@ -137,8 +137,8 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+11` | `$C0FB` | SPR_Y | Pracovní souřadnice Y | Pracovní Y |
 | `BA+12` | `$C0FC` | SPR_VISIBLE | 0 = skrýt, nenulová hodnota = zobrazit | Pracovní viditelnost (0/1) |
 | `BA+13` | `$C0FD` | SPR_APPLY / STATUS | Jen zápis 1 potvrdí X, Y a viditelnost najednou, bez změny bitmapy | Výsledek posledního výběru nebo potvrzení: 0 OK, 1 neplatné ID, 2 poloha mimo obraz |
-| `BA+14` | `$C0FE` | SPR_MAX_ID | Ignorován | 15 nebo 255 (nejvyšší platné ID, nikoli počet) |
-| `BA+15` | `$C0FF` | API_ID | Ignorován | `$A1` (161) |
+| `BA+14` | `$C0FE` | SPR_MAX_ID | Ignorován | 255 (nejvyšší platné ID, nikoli počet) |
+| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | `$A3` (163), nikoli ID zvolené palety |
 
 Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Ve starém
 osmiregistrovém firmwaru může jít o alias CONTROL (bit 7 = 0), nikoli
@@ -239,6 +239,9 @@ textové oblasti. Změna kurzoru nemění obsah paměti.
 
 ### `$C0F6`: aktuální barvy
 
+Na PGA2350 API `$A3` se používají **všechny bity** (`BBBBFFFF`); viz níže.
+Následující rozložení a pravidla pro osm přímých barev platí pro ostatní profily.
+
 ```text
 bit  7    6 5 4    3    2 1 0
      -    pozadí   -    text
@@ -282,7 +285,8 @@ Zápis `$80` pouze vymaže obrazovku a zachová řídicí registr. Jiné hodnoty
 s nastaveným bitem 7 nejprve vymažou obrazovku a následně nastaví bity 0–6.
 Například zápis `$85` vymaže obrazovku a nastaví řízení na `$05`.
 
-Inverze se ukládá do atributu každého nově zapsaného znaku. Blikající kurzor
+Na PGA2350 se při zápisu inverzního znaku uloží atribut s prohozenými
+indexy; na ostatních profilech se do atributu uloží příznak inverze. Blikající kurzor
 dočasně invertuje buňku na pozici kurzoru při vykreslování.
 
 ### Reset
@@ -296,7 +300,9 @@ v programové smyčce; není garantována jako okamžitá při trvalé zátěži
 
 ## VRAM a CRAM
 
-Každá paměť má 1000 bajtů. VRAM obsahuje kód znaku, CRAM atribut:
+Každá paměť má 1000 bajtů. VRAM obsahuje kód znaku, CRAM atribut. Na PGA2350
+je CRAM `BBBBFFFF`, bez samostatného bitu inverze. Následující schéma
+a příklad s `$1F` platí jen pro starší profily:
 
 ```text
 bit 7     6 5 4     3       2 1 0
@@ -312,11 +318,50 @@ inverze** a nastaví kurzor na `0,0`. Při scrollování se první řádek odstr
 ostatní řádky VRAM i CRAM se přesunou o řádek nahoru a poslední se vyplní
 mezerami v aktuálních barvách bez inverze.
 
+### Textové palety PGA2350
+
+Standardní PGA2350 (API `$A3`) používá pro text, vlastní znaky, kurzor,
+pozadí, okraj i sprity tutéž tabulku. Výjimka pro přímé barvy se týká pouze
+samostatného bitmapového režimu, který zatím není implementován. K dispozici je
+16 nezávislých palet × 16 položek. Každá položka může být libovolná z 512
+barev RGB333. Text v jednom snímku používá jednu paletu (max. 16 různých
+barev textu včetně pozadí), nikoli všech 512 současně.
+
+- `COLOR` i CRAM: `atribut = 16 × index_pozadí + index_popředí`, oba indexy
+  0–15. Přímý zápis CRAM uloží bajt beze změny. Zápis znaku přes terminál či
+  VRAM mu přiřadí aktuální atribut; inverze prohodí indexy. Například `$1F`
+  nyní znamená popředí 15, pozadí 1. Kurzor indexy prohodí jen při vykreslení.
+- **Definice jedné položky:** do `BA+0` pošlete postupně
+  `$1B,$06,paleta,index,LO,HI`. Barva je slovo `$0RGB` s každým kanálem
+  0–7; `LO=16×G+B`, `HI=R`. Například bílá: `$77,$07`; červená:
+  `$00,$07`; modrá: `$07,$00`. Teprve úplný platný paket nahradí položku.
+  Paleta/index mimo rozsah nebo nastavený rezervovaný bit způsobí ignorování
+  celého paketu. Přijímač neúplného paketu stále čeká na zbylé bajty.
+- **Přepnutí:** `POKE BA+15,P`. Při přípravě prvního řádku snímku firmware
+  převezme celou tabulku barev najednou. Znaky již na obrazovce, vlastní glyfy,
+  jejich pozadí i okraj proto používají stejnou paletu odshora dolů, bez
+  přepisu VRAM/CRAM. Přepnutí textové palety nevybírá paletu spritů.
+  Předefinování položky ale od dalšího snímku přebarví každý text i sprite,
+  který danou paletu a index používá. Pro
+  společnou výměnu více položek naplňte neaktivní paletu a pak ji vyberte.
+- **Reset:** aktivní paleta 0. Všech 16 palet má na indexech 0–7 původní
+  základní barvy a na indexech 8–15 šedou od `(0,0,0)` po `(7,7,7)`.
+  Vymazání obrazovky palety neresetuje. Rozhraní neposkytuje čtení
+  obsahu palet ani zvoleného ID; ovladač si je může uchovávat.
+
+Po resetu spusťte [pga2350-palettes.bas](../examples/pga2350-palettes.bas).
+Obraz nejprve tvoří písmena A v základních barvách a šedi. Popředí cykluje
+po sloupcích, pozadí po řádcích; při shodě indexů písmeno není vidět.
+Po zadání čísla se **tentýž obraz** přebarví do modrých a zelených odstínů.
+Další vstup změní jen index 0 na červenou (včetně okraje). Poslední vstup
+vrátí původní paletu. [Test portů](../examples/pga2350-ports.bas) nyní
+vyžaduje API 163; úspěšný průchod vypíše `PASS: 16 PORTS, MAX ID` a 255.
+
 ## Sprity
 
-Standardní firmware má 16 nezávislých spritů 16 × 16, číslovaných 0–15.
-Varianta PGA2350 `pga2350_sprites256.uf2` používá **stejné pakety**, ale
-přijímá celý bajt `ID` (0–255). Na PGA2350 po detekci API `$A1` přečtěte
+Standardní firmware PGA2350 má 256 nezávislých spritů 16 × 16 (ID 0–255).
+Ostatní profily používají stejné pakety pro 16 spritů (ID 0–15).
+Na PGA2350 po detekci API `$A3` přečtěte
 nejvyšší platné ID z `BA+14`. 256 ID není záruka, že lze při 60 Hz
 vykreslit 256 spritů na stejném řádku. [Test mřížky a překryvu](../examples/sprites256.bas)
 ověřuje tyto dva případy odděleně. Rozhraní podporuje původní
@@ -339,7 +384,7 @@ klidového stavu.
 Příkaz sprite s ID mimo rozsah nahrané varianty, `X_HI` větším než 1, souřadnicí `X`
 mimo `0–319` nebo `Y` mimo `0–239` se po přijetí celého paketu ignoruje bez
 chybového hlášení, a to i při požadavku na skrytí. Barva jednobarevného sprite
-používá pouze dolní tři bity zadané hodnoty.
+na PGA2350 určuje dolní čtveřice bitů (index 0–15); jinde dolní tři bity.
 
 **Přehled pro ovladač:** každý řádek je jeden paket; všechny bajty včetně
 `$1B` zapisujte postupně na **stejnou adresu `BA+0`**. Nenechte výpis textu
@@ -351,8 +396,14 @@ hodnota zobrazuje. Vymazání textové obrazovky sprity neskryje.
 | Nahrát jednobarevný sprite | `$1B,$01,ID,X_LO,X_HI,Y,COLOR,bitmapa[32],EN` | 40 |
 | Přesunout / skrýt beze změny bitmapy | `$1B,$02,ID,X_LO,X_HI,Y,EN` | 7 |
 | Nahrát vícebarevný sprite | `$1B,$03,ID,X_LO,X_HI,Y,bitmapa[128],EN` | 135 |
+| Vybrat paletu spritu (jen PGA2350) | `$1B,$07,ID,paleta` | 4 |
 | Nahradit znak 8 × 8 | `$1B,$04,kód,bitmapa[8]` | 11 |
 | Obnovit původní znak | `$1B,$05,kód` | 3 |
+
+Po resetu má každý sprite paletu 0. Paket `$07` lze poslat před nahráním
+bitmapy i kdykoli po něm. Platí jen pro zadané ID, nevyžaduje nový přenos
+pixelů a přežije přesun, skrytí i nahrání další bitmapy. Číslo palety mimo
+0–15 se ignoruje. Ukázka: [dva sprity se stejnými pixely a různými paletami](../examples/pga2350-sprite-palettes.bas).
 
 Například `$1B,$02,$FF,$2C,$01,$60,$01` přesune již nahraný sprite 255
 na `(300,96)` a zobrazí jej. Tento příklad vyžaduje variantu s 256 ID.
@@ -367,7 +418,7 @@ Nahrání bitmapy a zobrazení sprite:
 |        3 | `ID`                      | Číslo sprite podle varianty firmwaru |
 |     4–5 | `X_LO`, `X_HI`           | X souřadnice `X_LO + 256 × X_HI`, rozsah 0–319 |
 |        6 | `Y`                        | Y souřadnice, rozsah 0–239                        |
-|        7 | `0–7`                     | Barva                                               |
+|        7 | `0–15` (PGA2350), jinde `0–7` | Index barvy pro nastavené bity; nulové bity jsou průhledné |
 |    8–39 | 32 bajtů                    | Bitmapa po řádcích, dva bajty na řádek         |
 |       40 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite                            |
 
@@ -389,8 +440,11 @@ Vícebarevná bitmapa se nahrává příkazem `$1B,3`:
 | 135 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite |
 
 Každý bajt obsahuje dva pixely: levý v horním nibblu, pravý v dolním. Index
-`0` je průhledný; indexy `1–8` zobrazí osm hardwarových barev v pořadí
-0–7. Indexy `9–15` jsou rezervované a vykreslí se jako průhledné.
+`0` je průhledný. **Na PGA2350 od API `$A3` jsou hodnoty 1–15 přímo
+indexy ve zvolené paletě spritu** (bez odečítání jedničky). Při migraci
+z `$A2` tedy zkontrolujte vícebarevné bitmapy: hodnota 8 již neznamená
+bílou a hodnoty 9–15 již nejsou průhledné. Na ostatních profilech hodnoty
+1–8 nadále vybírají hardwarové barvy 0–7 a hodnoty 9–15 jsou průhledné.
 Vícebarevný formát používá 128 bajtů na bitmapu; pro staré programy zůstává
 jednobarevný příkaz `1` beze změny.
 
