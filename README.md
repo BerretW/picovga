@@ -275,6 +275,13 @@ Pozice se po 18 spritech opakují, vyšší ID překreslí nižší. Sledujte po
 i mimo barevný pás a zaznamenejte poslední stabilní a první nestabilní počet.
 Podpora 256 ID nezaručuje vykreslení 256 překryvů v čase jednoho řádku.
 
+Všechny BASIC příklady mají nastavitelnou základní adresu `BA`; výchozí
+hodnota 49392 odpovídá `$C0F0`. Vyberte ji podle dekodéru hostitele.
+Příklady specifické pro PGA2350 vyžadují uvedenou verzi API: grafické
+příklady používají A3 nebo A4 a novější kompatibilní verzi, zvuk a SD A5.
+Starší [sprite demo](examples/sprites.bas) používá aktuální základní
+adresu a indexy barev palety.
+
 Regresní test rendereru a příkazů lze spustit v příkazovém řádku
 s inicializovaným prostředím Visual Studio C++ Build Tools:
 
