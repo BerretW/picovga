@@ -40,7 +40,7 @@ ověřená jako plně kompatibilní s PETSCII.
 
 ## Grafický engine PGA2350
 
-Režim A4/A5 umožňuje nezávisle povolit šest vrstev v pevném pořadí:
+Režim A4–A6 umožňuje nezávisle povolit šest vrstev v pevném pořadí:
 
 | Vrstva | Obsah |
 |---|---|
@@ -60,7 +60,7 @@ inverze a přímý přístup k VRAM/CRAM.
 Po resetu se spustí původní terminálový režim; vrstvy se zapínají explicitně.
 Podrobnosti: [bitmapa a vrstvy](docs/PicoVGA-dokumentace.md#bitmapa-a-šest-vrstev-pga2350-api-a4).
 
-## Audio a SD (API A5)
+## Audio a SD (API A5 a A6)
 
 - Stereo PWM výstup na GP30/GP31, šest hlasů s tónem, šumem,
   obálkami a nezávislou hlasitostí pro levý/pravý kanál.
@@ -79,8 +79,13 @@ nebyla přestavěna. Starší
 je stále dostupné. Nové artefakty CI jsou vývojová sestavení, nikoli náhrada
 ověřených binárek.
 
+**Vývojový PGA2350 API A6 ($A6, 166):** přidává nezávislou změnu velikosti
+a zrcadlení spritů. Verze A6 zatím nebyla ověřena na desce; původní stabilní
+A5 zůstává beze změny. Viz [transformace spritů](docs/PicoVGA-dokumentace.md#velikost-a-zrcadlení--vývojový-firmware-pga2350).
+
 Výchozí báze registrů je `BA=49392` ($C0F0); PGA2350 používá $C0F0–$C0FF.
-Verzi A5 lze ověřit pomocí `PRINT PEEK(BA+15)`. Adresa závisí na externím dekodéru.
+Verzi lze ověřit pomocí `PRINT PEEK(BA+15)`: A5 vrací 165, A6 vrací 166.
+Adresa závisí na externím dekodéru.
 
 > **Hardware je experimentální.** Časování a elektrická bezpečnost
 > obousměrné sběrnice dosud nejsou plně ověřené. Před zapojením zkontrolujte
@@ -380,7 +385,7 @@ Podpora 256 ID nezaručuje vykreslení 256 překryvů v čase jednoho řádku.
 Všechny BASIC příklady mají nastavitelnou základní adresu `BA`; výchozí
 hodnota 49392 odpovídá `$C0F0`. Vyberte ji podle dekodéru hostitele.
 Příklady specifické pro PGA2350 vyžadují uvedenou verzi API: grafické
-příklady používají A3 nebo A4 a novější kompatibilní verzi, zvuk a SD A5.
+příklady používají A3 nebo A4 a novější kompatibilní verzi, zvuk a SD A5/A6.
 Starší [sprite demo](examples/sprites.bas) používá aktuální základní
 adresu a indexy barev palety.
 

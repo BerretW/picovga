@@ -275,6 +275,108 @@ static void test_full_sprite_id_range(void)
 }
 
 #ifdef PICOVGA_PGA2350
+static void test_sprite_transform(void)
+{
+    static const uint8_t sizes[] = {8, 16, 32};
+    static const uint16_t xs[] = {0, 7, 311, 319};
+    static const uint8_t ys[] = {0, 15, 230, 239};
+    uint8_t upload[135] = {27, 3, 255};
+    uint8_t transform[] = {27, 11, 255, 16, 16, 0};
+    uint8_t palette[] = {27, 7, 255, 4};
+    RenderLine line;
+    uint16_t colors[PALETTE_COLORS];
+    for (unsigned y = 0; y < 16; ++y) {
+        for (unsigned x = 0; x < 16; x += 2) {
+            unsigned a = (x + 3u * y) % 16u;
+            unsigned b = (x + 1u + 3u * y) % 16u;
+            upload[6u + y * 8u + x / 2u] = (uint8_t)(a * 16u + b);
+        }
+    }
+    upload[134] = 1;
+    text_palette_select(0);
+    renderer_begin_frame(colors);
+    video_memory_clear(0x50);
+    test_color = 0x50;
+    for (unsigned wi = 0; wi < 3; ++wi) {
+        for (unsigned hi = 0; hi < 3; ++hi) {
+            for (unsigned flags = 0; flags < 4; ++flags) {
+                for (unsigned pos = 0; pos < 4; ++pos) {
+                    unsigned x = xs[pos], y = ys[pos];
+                    sprites_reset();
+                    transform[3] = sizes[wi];
+                    transform[4] = sizes[hi];
+                    transform[5] = (uint8_t)flags;
+                    send(transform, sizeof(transform));
+                    assert(sprites_transform_status() == 0);
+                    send(palette, sizeof(palette));
+                    upload[3] = (uint8_t)x;
+                    upload[4] = (uint8_t)(x >> 8);
+                    upload[5] = (uint8_t)y;
+                    send(upload, sizeof(upload));
+                    unsigned last = y + sizes[hi];
+                    if (last >= LOGICAL_HEIGHT) last = LOGICAL_HEIGHT - 1;
+                    for (unsigned row = y ? y - 1 : 0; row <= last; ++row) {
+                        renderer_render_scanline((uint16_t)(row * 2), line);
+                        for (unsigned px = 0; px < LOGICAL_WIDTH; ++px) {
+                            uint8_t expected = 0x05;
+                            if (row >= y && row < y + sizes[hi] &&
+                                px >= x && px < x + sizes[wi]) {
+                                unsigned source_x = (px - x) * 16u / sizes[wi];
+                                unsigned source_y = (row - y) * 16u / sizes[hi];
+                                if (flags & 1u) source_x = 15u - source_x;
+                                if (flags & 2u) source_y = 15u - source_y;
+                                unsigned color = (source_x + 3u * source_y) % 16u;
+                                if (color) expected = (uint8_t)(0x40u | color);
+                            }
+                            assert(((uint8_t *)line)[px] == expected);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    uint32_t previous = sprites_get_config(255);
+    transform[3] = 9;
+    send(transform, sizeof(transform) - 1);
+    assert(sprites_transform_status() == 0 && sprites_get_config(255) == previous);
+    send(transform + sizeof(transform) - 1, 1);
+    assert(sprites_transform_status() == 1 && sprites_get_config(255) == previous);
+    transform[3] = 16;
+    transform[4] = 7;
+    send(transform, sizeof(transform));
+    assert(sprites_transform_status() == 1 && sprites_get_config(255) == previous);
+    transform[4] = 16;
+    transform[5] = 4;
+    send(transform, sizeof(transform));
+    assert(sprites_transform_status() == 1 && sprites_get_config(255) == previous);
+    transform[5] = 0;
+    send(transform, sizeof(transform));
+    assert(sprites_transform_status() == 0);
+
+    uint8_t mono[40] = {27, 1, 255, 20, 0, 15, 6};
+    mono[37] = 0x80;
+    mono[38] = 0x01;
+    mono[39] = 1;
+    transform[3] = 8;
+    transform[4] = 32;
+    transform[5] = 3;
+    send(transform, sizeof(transform));
+    send(mono, sizeof(mono));
+    renderer_render_scanline(30, line);
+    assert(((uint8_t *)line)[20] == 0x46 && ((uint8_t *)line)[21] == 5);
+    renderer_render_scanline(32, line);
+    assert(((uint8_t *)line)[20] == 0x46);
+    assert(sprites_move(255, 319, 239, true) == SPR_OK);
+    renderer_render_scanline(478, line);
+    assert(((uint8_t *)line)[319] == 0x46);
+    renderer_render_scanline(30, line);
+    assert(((uint8_t *)line)[20] == 5);
+    sprites_reset();
+    assert(sprites_get_config(255) == 0 && sprites_transform_status() == 0);
+    test_color = 0;
+    video_memory_clear(0);
+}
+
 static void test_band_membership(void)
 {
     RenderLine buffer;
@@ -492,6 +594,14 @@ static void test_layers(void)
     send(glyph,sizeof(glyph)); video_memory_clear(0xf0); video_memory_set_character(0,'X');
     renderer_layers(VGA_ACTIVE_TOP_BORDER,line,cov);
     assert(cov[0] && ((uint8_t*)line)[0]==0 && !cov[1]);
+    setup[0]=1; setup[1]=16; setup[2]=1;
+    gfx(0,setup,3); gfx(2,NULL,0); renderer_begin_frame(colors);
+    upload_mono(128,20,0,0x8000,6);
+    const uint8_t transform[] = {27,11,128,32,32,1};
+    send(transform,sizeof(transform));
+    renderer_layers(0,line,cov);
+    assert(!cov[20] && cov[50] && cov[51]);
+    assert(((uint8_t *)line)[50]==6 && ((uint8_t *)line)[51]==6);
     // Packed tile uploads (including odd byte offsets) and sub-tile scrolling
     // must preserve covered pixels from the lower layer under transparent ink.
     uint8_t pattern[] = {0x01,0xf0,0x90,0x0d};
@@ -545,6 +655,7 @@ int main(void)
 #ifdef PICOVGA_PGA2350
     test_text_palette();
     test_sprite_palettes();
+    test_sprite_transform();
     test_device_dispatch();
     test_layers();
 #endif

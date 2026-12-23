@@ -10,6 +10,7 @@ static SpriteState sprite_state;
 #include "storage.h"
 #include "../hardware/audio.h"
 static uint8_t device_group;
+static uint8_t transform_status;
 
 static void dispatch_device(void)
 {
@@ -29,17 +30,33 @@ const volatile uint8_t *sprites_get_band(uint16_t y)
     return bands[y / SPRITE_SIZE];
 }
 
+#if defined(__GNUC__)
+/* Keep the band update compact; it runs on core 0, not the scanline path. */
+__attribute__((noinline, noclone, optimize("Os")))
+#endif
 static void mark_bands(uint8_t id, uint32_t config, bool present)
 {
     if (!(config & SPRITE_ENABLED)) return;
     unsigned int y = (config >> SPRITE_Y_SHIFT) & 255u;
-    unsigned int last = y + SPRITE_SIZE - 1u;
+    unsigned int scale = (config & SPRITE_SCALE_Y_MASK) >> SPRITE_SCALE_Y_SHIFT;
+    unsigned int height = scale == 1u ? 8u : scale == 2u ? 32u : 16u;
+    unsigned int last = y + height - 1u;
     if (last >= LOGICAL_HEIGHT) last = LOGICAL_HEIGHT - 1u;
     uint8_t bit = 1u << (id & 7u);
     for (unsigned int i = y / SPRITE_SIZE; i <= last / SPRITE_SIZE; ++i) {
         if (present) bands[i][id / 8] |= bit;
         else bands[i][id / 8] &= (uint8_t)~bit;
     }
+}
+
+uint8_t sprites_transform_status(void) { return transform_status; }
+
+static int sprite_scale(uint8_t size)
+{
+    if (size == 16u) return 0;
+    if (size == 8u) return 1;
+    if (size == 32u) return 2;
+    return -1;
 }
 #endif
 
@@ -155,6 +172,23 @@ static void sprite_apply_packet(void)
         return;
     }
 #ifdef PICOVGA_PGA2350
+    if (sprite_state.receiver_opcode == 0x0bu) {
+        int sx = sprite_scale(sprite_state.receiver_data[1]);
+        int sy = sprite_scale(sprite_state.receiver_data[2]);
+        uint8_t flags = sprite_state.receiver_data[3];
+        if (sx < 0 || sy < 0 || flags > 3u) {
+            transform_status = 1u;
+            return;
+        }
+        config = sprite_state.config[id] & ~SPRITE_TRANSFORM_MASK;
+        config |= (uint32_t)sx << SPRITE_SCALE_X_SHIFT;
+        config |= (uint32_t)sy << SPRITE_SCALE_Y_SHIFT;
+        if (flags & 1u) config |= SPRITE_MIRROR_X;
+        if (flags & 2u) config |= SPRITE_MIRROR_Y;
+        sprite_publish(id, config);
+        transform_status = 0u;
+        return;
+    }
     if (sprite_state.receiver_opcode == 0x07u) {
         uint8_t palette = sprite_state.receiver_data[1];
         if (palette < 16)
@@ -187,11 +221,13 @@ static void sprite_apply_packet(void)
              ((uint32_t)sprite_state.receiver_data[3] << SPRITE_Y_SHIFT) |
              (sprite_state.receiver_bank ? SPRITE_BANK : 0u);
 #ifdef PICOVGA_PGA2350
-    config |= sprite_state.config[id] & SPRITE_PALETTE_MASK;
+    config |= sprite_state.config[id] & (SPRITE_PALETTE_MASK | SPRITE_TRANSFORM_MASK);
 #endif
     if (sprite_state.receiver_opcode == 0x01u) {
+#ifndef PICOVGA_PGA2350
         config |= (uint32_t)(sprite_state.receiver_data[4] & 0x07u) <<
                   SPRITE_COLOR_SHIFT;
+#endif
         if (sprite_state.receiver_data[5u + SPRITE_MONO_BYTES] != 0u) {
             config |= SPRITE_ENABLED;
         }
@@ -240,6 +276,8 @@ bool graphics_receive_byte(uint8_t data)
                 sprite_state.receiver_size = 4u;
             } else if (data == 0x07u) {
                 sprite_state.receiver_size = 2u;
+            } else if (data == 0x0bu) {
+                sprite_state.receiver_size = 4u;
 #endif
             } else {
                 sprite_state.receiver_state = SPRITE_RX_IDLE;
@@ -297,6 +335,9 @@ bool graphics_receive_byte(uint8_t data)
 void sprites_reset(void)
 {
     sprite_state.receiver_state = SPRITE_RX_IDLE;
+#ifdef PICOVGA_PGA2350
+    transform_status = 0u;
+#endif
     for (unsigned int id = 0; id < SPRITE_COUNT; id++) {
 #ifdef PICOVGA_PGA2350
         mark_bands(id, sprite_state.config[id], false);

@@ -64,6 +64,28 @@ static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
         pixels >>= 4;
     }
 }
+
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void sprite_draw_transformed(uint32_t *buffer, uint16_t x, uint32_t config,
+                                    const volatile SpriteSpan *spans, uint8_t base)
+{
+    unsigned int sx = (config & SPRITE_SCALE_X_MASK) >> SPRITE_SCALE_X_SHIFT;
+    unsigned int width = sx == 1u ? 8u : sx == 2u ? 32u : 16u;
+    uint32_t mask[2] = {spans[0].mask, spans[1].mask};
+    uint32_t pixels[2] = {spans[0].pixels, spans[1].pixels};
+    uint8_t *indices = (uint8_t *)buffer;
+    for (unsigned int i = 0; i < width && x + i < LOGICAL_WIDTH; ++i) {
+        unsigned int source = sx == 1u ? i * 2u : sx == 2u ? i / 2u : i;
+        if (config & SPRITE_MIRROR_X) source = 15u - source;
+        unsigned int shift = (source & 7u) * 4u;
+        if ((mask[source / 8u] >> shift) & 15u) {
+            indices[x + i] = base | ((pixels[source / 8u] >> shift) & 15u);
+            if (coverage) coverage[x + i] = 1;
+        }
+    }
+}
 #endif
 
 static inline void draw_sprite(uint32_t *buffer, unsigned int id,
@@ -73,14 +95,29 @@ static inline void draw_sprite(uint32_t *buffer, unsigned int id,
     uint16_t x = config & SPRITE_X_MASK;
     uint16_t y = (config >> SPRITE_Y_SHIFT) & 0xFFu;
     uint16_t row = sprite_y - y;
+#ifdef PICOVGA_PGA2350
+    unsigned int sy = (config & SPRITE_SCALE_Y_MASK) >> SPRITE_SCALE_Y_SHIFT;
+    unsigned int height = sy == 1u ? 8u : sy == 2u ? 32u : 16u;
+    if (sprite_y < y || row >= height) return;
+    if (sy == 1u) row *= 2u;
+    else if (sy == 2u) row /= 2u;
+    if (config & SPRITE_MIRROR_Y) row = 15u - row;
+#else
     if (sprite_y < y || row >= SPRITE_SIZE) return;
+#endif
 
     uint8_t bank = (config & SPRITE_BANK) != 0u;
     const volatile SpriteSpan *spans = sprites_get_row(id, bank, (uint8_t)row);
+#ifdef PICOVGA_PGA2350
+    uint8_t base = ((config & SPRITE_PALETTE_MASK) >> SPRITE_PALETTE_SHIFT) << 4;
+    if (config & (SPRITE_SCALE_X_MASK | SPRITE_MIRROR_X)) {
+        sprite_draw_transformed(buffer, x, config, spans, base);
+        return;
+    }
+#endif
     for (uint8_t half = 0; half < 2u; half++) {
 #ifdef PICOVGA_PGA2350
-        sprite_draw_eight(buffer, x + half * 8u, spans[half].mask, spans[half].pixels,
-                          ((config & SPRITE_PALETTE_MASK) >> SPRITE_PALETTE_SHIFT) << 4);
+        sprite_draw_eight(buffer, x + half * 8u, spans[half].mask, spans[half].pixels, base);
 #else
         sprite_draw_eight(buffer, x + half * 8u, spans[half].mask, spans[half].pixels);
 #endif

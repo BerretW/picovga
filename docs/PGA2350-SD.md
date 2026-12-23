@@ -1,10 +1,10 @@
-# PGA2350 SD programming guide (API `$A5`)
+# PGA2350 SD programming guide (API `$A5` and `$A6`)
 
 SPI0 uses GP34 SCK, GP35 MOSI, GP32 MISO and GP33 software CS. Use **3.3 V only** and an external CS pull-up. No card-detect or write-protect input. Boot does not probe. Removal/replacement cannot be detected reliably until the next probe or failed I/O: **unmount or release before swapping cards**. The firmware can remove files but cannot format, rename, or create or remove directories. Never use RAW writes on a card with valuable data.
 
 ## Mailbox
 
-Check `PEEK(BA+15)=165`. Write the bytes `27,10,op,N,payload...` consecutively to `BA+0` (default BA=49392). `N` counts only payload bytes, not framing; integers are unsigned, little-endian. Max valid N=130. Payload bytes including 27 are literal. A partial frame does nothing; do not interleave producers. Abort an incomplete stream with the external reset, not a magic data byte.
+Check `PEEK(BA+15)` is 165 (A5) or 166 (A6). Write the bytes `27,10,op,N,payload...` consecutively to `BA+0` (default BA=49392). `N` counts only payload bytes, not framing; integers are unsigned, little-endian. Max valid N=130. Payload bytes including 27 are literal. A partial frame does nothing; do not interleave producers. Abort an incomplete stream with the external reset, not a magic data byte.
 
 Select a response with `POKE BA+14,bank`, then read `PEEK(BA+14)`. Repeated reads never advance a cursor.
 

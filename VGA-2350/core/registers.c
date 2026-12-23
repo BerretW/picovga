@@ -75,6 +75,8 @@ static uint8_t response_bank;
 
 static uint8_t response(void)
 {
+    if (response_bank == 10) return sprites_transform_status();
+    if (response_bank == 9) return 0x53;
     if (response_bank == 8) return bus_rx_stalls();
     if (response_bank == 7) return audio_status();
     if (response_bank >= 4) return storage_response(response_bank);
@@ -126,7 +128,7 @@ void registers_init(void)
     layers_init();
     storage_init();
     audio_init();
-    registers_store_read(REG_API_ID, 0xA5);
+    registers_store_read(REG_API_ID, 0xA6);
 #endif
 }
 
@@ -217,7 +219,7 @@ void registers_write(uint8_t register_id, uint8_t data)
             }
             break;
         case REG_SPR_MAX_ID:
-            if (data<=8) {
+            if (data<=10) {
                 response_bank=data;
                 registers_store_read(REG_SPR_MAX_ID,response());
             }
