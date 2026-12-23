@@ -1,10 +1,12 @@
 # Hardware Profiles
 
-The only supported hardware profile is `Waveshare RP2040-Zero`.
+Firmware profiles exist for `Waveshare RP2040-Zero`, `Olimex PICO2-XXL`
+and `Pimoroni PGA2350`. Hardware validation and available features differ
+by profile.
 
 The board profile declares all GPIO pins, clock and voltage settings, PIO
 state-machine assignments, control polarities, GPIO pull resistors, drive
-strength, and status LED parameters. The source of each hardware setting is
+strength, and status LED parameters. The RP2040-Zero settings are in
 [VGA-2040/boards/waveshare_rp2040_zero.h](../VGA-2040/boards/waveshare_rp2040_zero.h).
 
 An experimental RP2350 port is in
@@ -43,8 +45,10 @@ and [PGA module](../VGA-2350/Pimoroni_PGA2350_Schematic.pdf).
 There is no firmware status LED. The VGA timing uses the same unqualified
 252 MHz overclock as the Olimex port. For bring-up, check the boot banner
 and sync first (31.5 kHz horizontal, 60 Hz vertical). Standalone VGA and
-stereo audio have been observed on this carrier; the AV test does not
-exercise the bus.
+stereo audio have been observed on this carrier; the standalone AV test does
+not exercise the bus. The user also confirmed working sound and creation of
+`/PGADEMO.TXT` by the BASIC SD test with the development A5 bus firmware.
+This does not establish long-term reliability or performance under load.
 
 The development A5 profile expects 3.3 V SD logic and a common ground. No
 card-detect or write-protect contact is assumed. The card is optional: boot,

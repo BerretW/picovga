@@ -11,6 +11,9 @@ se pozadími. Po nahrání vrací `PRINT PEEK(49407)` hodnotu `164`.
 
 **Vývojová verze PGA2350:** API `$A5` (165) přidává herní stereo syntezátor
 a SD na SPI0. Původní stabilní obraz A4 výše není nahrazen.
+Na prototypu uživatel potvrdil funkční zvuk a SD test včetně vytvoření
+souboru `/PGADEMO.TXT` s 12 znaky `A`. Nejde o ověření dlouhodobé
+spolehlivosti ani všech kombinací zátěže.
 Před testem na desce viz [rozhraní zvuku a SD](docs/PicoVGA-dokumentace.md#zvuk-a-sd-pga2350-api-a5).
 Začněte [poslechovým testem bez karty](examples/pga2350-audio.bas), potom
 [testem karty a volitelným zápisem nového souboru](examples/pga2350-sd.bas).
@@ -41,7 +44,8 @@ Začněte [poslechovým testem bez karty](examples/pga2350-audio.bas), potom
   vyžaduje ověření na hardwaru.
 
 Znaková sada **není ověřená jako plně kompatibilní s PETSCII**. Bitmapový
-režim, HDMI a zvuk nejsou zatím implementovány.
+režim je dostupný na PGA2350 od A4, zvuk na PGA2350 od A5; HDMI není
+implementováno.
 
 ## Dokumentace
 
@@ -250,9 +254,9 @@ prokázány.
 [galaxian-test.bas](examples/galaxian-test.bas) je vizuální zátěžový test
 nahrávatelného znaku a až 16 vícebarevných spritů na stejných řádcích. Počet
 se nastavuje na řádku 5; začíná jedním spritem. Používá
-stejnou základní adresu `$C0F0` jako ostatní příklady. Nové
-funkce a časová rezerva dosud nebyly ověřeny na skutečné desce; test není
-hra ani automatické ověření zápisů. Postup měření je v
+stejnou základní adresu `$C0F0` jako ostatní příklady.
+časová rezerva tohoto testu není prokázána; test není hra ani automatické
+ověření zápisů. Postup měření je v
 [dokumentaci](docs/PicoVGA-dokumentace.md#měření-doby-vykreslení).
 
 **PGA2350 – 256 spritů:** Standardní `pet_vga.uf2` pro
@@ -340,8 +344,8 @@ ověřte, že všechny signály mají bezpečnou úroveň 3,3 V pro GPIO RP2350.
   proudová ochrana proti konfliktu.
 - 16 současných spritů, zvláště na stejném řádku, zatím nemá změřenou
   časovou rezervu; počet spritů proto není zárukou plynulých 60 Hz.
-- Barevný výstup je přímo omezen na osm barev; skutečné pořadí barev závisí
-  na zapojení.
+- Na ostatních profilech než PGA2350 používá firmware osm barev; skutečné
+  pořadí barev závisí na zapojení. PGA2350 nabízí RGB333 a palety.
 
 ## Licence
 

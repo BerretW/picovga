@@ -32,11 +32,15 @@ nejsou další režimy registru COLOR ani příkazy pro zvuk.
   měřením. Při pozdní odpovědi čtení může vzniknout riziko kolize. Nastavení
   GPIO na 4 mA **není proudová ochrana** proti kolizi. Před dlouhodobým
   provozem je nutné ověřit zapojení a časování na skutečném zařízení.
-- Firmware podporuje 16 programovatelných spritů 16 × 16 v jednobarevném i
-  vícebarevném režimu a nahrávatelné znaky. Při vizuálním testu na prototypu
-  uživatel potvrdil zobrazení vlastní dlaždice a 16 čtvercových spritů.
-  Tento test nedokazuje časovou rezervu, dlouhodobou stabilitu ani maximální
-  rychlost sběrnice. Bitmapový režim, HDMI a zvuk nejsou implementovány.
+- Firmware podporuje nahrávatelné znaky a sprity 16 × 16 v jednobarevném
+  i vícebarevném režimu: na PGA2350 256 ID, na ostatních profilech 16 ID.
+  Na prototypu byly ověřeny také sprity s paletami a A4 bitmapa a šest
+  vrstev s paralaxou. Počet ID nezaručuje časovou rezervu pro jejich
+  současné vykreslení.
+- Vývojové A5 přidává zvuk a SD pro PGA2350. Uživatel potvrdil funkční
+  zvuk a vytvoření souboru `/PGADEMO.TXT` SD testem. Dlouhodobá
+  spolehlivost a provoz při všech kombinacích zátěže ověřeny nejsou.
+  HDMI není implementováno.
 
 
 ## Hardware a piny
@@ -364,7 +368,7 @@ po sloupcích, pozadí po řádcích; při shodě indexů písmeno není vidět.
 Po zadání čísla se **tentýž obraz** přebarví do modrých a zelených odstínů.
 Další vstup změní jen index 0 na červenou (včetně okraje). Poslední vstup
 vrátí původní paletu. [Test portů](../examples/pga2350-ports.bas) nyní
-podporuje API 163 i 164; úspěšný průchod vypíše `PASS: 16 PORTS, MAX ID` a 255.
+podporuje API 163 až 165; úspěšný průchod vypíše `PASS: 16 PORTS, MAX ID` a 255.
 
 ## Zvuk a SD (PGA2350, API A5)
 
@@ -410,6 +414,10 @@ vytvořit nový `/PGADEMO.TXT` a ověřit jej po odpojení a opětovném připoj
 svazku; `0` skončí bez zápisu. Existující soubor se nepřepisuje. Při chybě
 test vypíše číslo operace a diagnostiku SD a FatFs. Oba testy používají
 syntaxi interpreteru Appartus BASIC, včetně číselného vstupu.
+Test vytvoří soubor s 12 znaky `A`; před opakovaným testem zápisu je třeba
+existující soubor odstranit nebo přesunout mimo zařízení. Uživatel potvrdil
+funkční zvuk a vytvoření tohoto souboru na prototypu; neznamená to ověření
+všech SD karet, dlouhodobého provozu ani zátěže.
 
 Při zátěžovém testu sledujte současně obraz, zvuk a banku 8: je to počet
 zjištěných stavů plného RX FIFO se zablokovaným zápisem PIO (od resetu,
@@ -497,13 +505,15 @@ aktivní část snímku, v mikrosekundách (strop 255). Rozpočet dvojice je asi
 
 Standardní firmware PGA2350 má 256 nezávislých spritů 16 × 16 (ID 0–255).
 Ostatní profily používají stejné pakety pro 16 spritů (ID 0–15).
-Na PGA2350 s API `$A3`/`$A4` přečtěte (u `$A4` v bance 0)
+Na PGA2350 s API `$A3`–`$A5` přečtěte (od `$A4` v bance 0)
 nejvyšší platné ID z `BA+14`. 256 ID není záruka, že lze při 60 Hz
 vykreslit 256 spritů na stejném řádku. [Test mřížky a překryvu](../examples/sprites256.bas)
 ověřuje tyto dva případy odděleně. Rozhraní podporuje původní
 jednobarevný formát i nativní vícebarevný formát s průhledností. Souřadnice
 jsou v rozlišení 320 × 240 a jeden pixel sprite se na VGA zobrazí jako
-2 × 2 fyzické pixely. Sprite se kreslí nad textem i nad okrajem obrazovky.
+2 × 2 fyzické pixely. Ve výchozím terminálovém režimu se sprite kreslí nad
+textem i nad okrajem; v šestivrstevném režimu je pořadí vrstev pevné
+a maska určuje jejich viditelnost.
 Při překrytí má sprite s vyšším číslem přednost.
 Povolené souřadnice označují levý horní roh. Část sprite mimo pravý nebo
 dolní okraj je oříznuta; záporné souřadnice nejsou podporovány.
@@ -652,9 +662,10 @@ Například řádky 20–50 v [galaxian-test.bas](../examples/galaxian-test.bas)
 vlastní znak s kódem 1 a zapíší jej do buňky `X=20`, `Y=12` přes VRAM.
 Zápis znaku přes terminál by kód 1 místo zobrazení ignoroval.
 
-Nejde o samostatný hardwarový tile engine: pozadí tvoří jedna mřížka
-40 × 25 buněk, každá se dvěma barvami. Plynulý pixelový posun pozadí,
-další vrstvy ani detekce kolizí nejsou implementovány.
+V terminálovém režimu tvoří textová plocha jednu mřížku 40 × 25 buněk,
+každou se dvěma barvami. PGA2350 od A4 navíc poskytuje dvě samostatné
+posuvné dlaždicové mapy v šestivrstevném režimu. Detekce kolizí není
+implementována.
 
 ### Měření doby vykreslení
 
