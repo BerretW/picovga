@@ -1056,9 +1056,11 @@ Synchronizaci ověřte pro skutečnou scénu, včetně hires a současného zvuk
 
 [Interaktivní test transformací](../examples/pga2350-sprite-transform.bas)
 po resetu zobrazí vlevo referenční sprite a vpravo upravovaný sprite se
-čtyřmi barevnými kvadranty a průhledným výřezem vlevo nahoře. Zadejte šířku,
-výšku a příznaky; výřez se musí přesunout na odpovídající roh. Například
-`32,8,1` vytvoří široký nízký sprite s výřezem vpravo nahoře. Pro ukončení
+čtyřmi barevnými kvadranty a průhledným výřezem vlevo nahoře. Šířku,
+výšku a příznaky zadejte **jednotlivě**, každé číslo potvrďte Enterem;
+výřez se musí přesunout na odpovídající roh. Například zadejte postupně
+`32`, Enter, `8`, Enter, `1`, Enter: vznikne široký nízký sprite s výřezem
+vpravo nahoře. Test zobrazuje povolené hodnoty i zadané nastavení. Pro ukončení
 zadejte šířku 0. Vývojovou verzi zatím nepovažujte za hardwarově ověřenou.
 
 [Interaktivní test palet spritů](../examples/pga2350-sprite-palettes.bas)

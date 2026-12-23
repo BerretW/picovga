@@ -74,7 +74,7 @@ if(PICO_BOARD STREQUAL "pimoroni_pga2350")
     pico_set_program_version(pet_vga "A6-dev")
     target_sources(pet_vga PRIVATE core/text_palette.c core/layers.c)
     target_sources(pet_vga PRIVATE core/synth.c hardware/audio.c hardware/sd_spi.c)
-    target_link_libraries(pet_vga hardware_spi)
+    target_link_libraries(pet_vga hardware_spi hardware_psram)
     include(storage/storage.cmake)
     pico_add_linker_script_override_path(pet_vga "${CMAKE_CURRENT_SOURCE_DIR}/link"
         FILES section_copy_to_ram_rodata.incl)

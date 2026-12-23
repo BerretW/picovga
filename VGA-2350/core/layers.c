@@ -1,6 +1,10 @@
 #include "layers.h"
 #include "../graphics/vga_pixels.h"
 #include <string.h>
+#if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
+#include "hardware/psram.h"
+#include "pico/platform/sections.h"
+#endif
 #if PICO_ON_DEVICE
 #include "pico/critical_section.h"
 static critical_section_t lock;
@@ -15,7 +19,12 @@ static critical_section_t lock;
 static union {
     volatile uint8_t hi[640 * 480];
     volatile uint16_t lo[320 * 240];
-} bitmap;
+}
+#if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
+bitmap __uninitialized_psram("picovga_bitmap");
+#else
+bitmap;
+#endif
 static volatile uint16_t maps[2][64 * 64];
 // Four left-to-right indices per word, one per byte, expanded at upload time.
 static volatile uint32_t tiles[256 * 16];
@@ -37,6 +46,29 @@ static unsigned width(void) { return staged.mode == LAYER_RGB332 ? 640u : 320u; 
 static unsigned height(void) { return staged.mode == LAYER_RGB332 ? 480u : 240u; }
 static bool valid_rgb(const uint8_t *p) { return !(p[0] & 0x88) && p[1] < 8; }
 static uint16_t rgb(const uint8_t *p) { return vga_dac_color(p[1], p[0] >> 4, p[0] & 7); }
+
+bool layers_bitmap_available(void)
+{
+#if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
+    return psram_is_available();
+#else
+    return true;
+#endif
+}
+
+bool layers_copy_bitmap_rows(unsigned y, bool hires, uint8_t *destination)
+{
+    unsigned height = hires ? 480u : 240u;
+    unsigned row = hires ? y : y / 2u;
+    unsigned stride = hires ? 640u : 320u * sizeof(uint16_t);
+    unsigned rows = hires ? 2u : 1u;
+    if (!destination || row + rows > height || !layers_bitmap_available())
+        return false;
+    unsigned offset = row * stride;
+    for (unsigned i = 0; i < rows * stride; ++i)
+        destination[i] = ((const volatile uint8_t *)bitmap.hi)[offset + i];
+    return true;
+}
 
 void layers_reset(void)
 {
@@ -127,7 +159,8 @@ static bool execute(unsigned op, const uint8_t *p, unsigned n)
         return false;
     switch (op) {
     case 0: // Stage output mode, visibility and overlay policy.
-        if (n != 3 || p[0] > 2 || p[1] > 63 || p[2] > 1)
+        if (n != 3 || p[0] > 2 || p[1] > 63 || p[2] > 1 ||
+            (p[0] != LAYER_TERMINAL && !layers_bitmap_available()))
             return false;
         staged.mode = p[0];
         staged.mask = p[1];
@@ -299,13 +332,14 @@ void layers_draw_bg(unsigned bg, unsigned y, const LayerView *v, uint8_t *idx, u
     }
 }
 
-static inline uint32_t lo_pixel(unsigned x, const volatile uint16_t *l, const uint8_t *idx,
+static inline uint32_t lo_pixel(unsigned x, const uint8_t *l, const uint8_t *idx,
                                 const uint8_t *cov, const uint16_t *colors, uint16_t backdrop)
 {
-    return cov[x] ? colors[idx[x]] : l ? (l[x] & 511u) : backdrop;
+    uint16_t value = l ? (uint16_t)(l[x * 2] | ((uint16_t)l[x * 2 + 1] << 8)) : 0;
+    return cov[x] ? colors[idx[x]] : l ? (value & 511u) : backdrop;
 }
 
-static inline void hi_pair_rows(unsigned x, const volatile uint8_t *h, const uint8_t *idx,
+static inline void hi_pair_rows(unsigned x, const uint8_t *h, const uint8_t *idx,
                                 const uint8_t *cov, const uint16_t *colors, uint16_t backdrop,
                                 bool show, uint32_t *first, uint32_t *second)
 {
@@ -319,10 +353,11 @@ static inline void hi_pair_rows(unsigned x, const volatile uint8_t *h, const uin
 }
 
 void layers_pack_hires_pair(const LayerView *v, unsigned y, const uint8_t *idx,
-                            const uint8_t *cov, const uint16_t *colors, uint16_t backdrop,
-                            uint32_t *first, uint32_t *second)
+                            const uint8_t *cov, const uint8_t *bitmap_rows,
+                            const uint16_t *colors, uint16_t backdrop, uint32_t *first,
+                            uint32_t *second)
 {
-    const volatile uint8_t *h = bitmap.hi + y * 640;
+    const uint8_t *h = bitmap_rows ? bitmap_rows : (const uint8_t *)bitmap.hi + y * 640;
     bool show = (v->mask & 1) != 0;
     unsigned x = 0;
     for (; x + 2 < 320; x += 3) {
@@ -345,9 +380,11 @@ void layers_pack_hires_pair(const LayerView *v, unsigned y, const uint8_t *idx,
 }
 
 void layers_pack_lowres(const LayerView *v, unsigned y, const uint8_t *idx, const uint8_t *cov,
-                        const uint16_t *colors, uint16_t backdrop, uint32_t *out)
+                        const uint8_t *bitmap_row, const uint16_t *colors,
+                        uint16_t backdrop, uint32_t *out)
 {
-    const volatile uint16_t *l = (v->mask & 1) ? bitmap.lo + (y / 2) * 320 : NULL;
+    const uint8_t *l = (v->mask & 1) ?
+        (bitmap_row ? bitmap_row : (const uint8_t *)bitmap.lo + (y / 2) * 640) : NULL;
     unsigned x = 0;
     for (; x + 2 < 320; x += 3) {
         *out++ = lo_pixel(x,l,idx,cov,colors,backdrop) |
