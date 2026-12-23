@@ -9,26 +9,63 @@ permissions:
   contents: read
 
 jobs:
-  graphics-tests:
+  host-tests:
+    name: Native regression tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      UBSAN_OPTIONS: halt_on_error=1
     steps:
       - uses: actions/checkout@v4
-      - name: Compile host graphics tests
+      - name: Run C and PIO regression tests
+        run: bash scripts/test-host.sh
+
+  storage-tests:
+    name: FatFs storage tests (PGA2350)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Pico SDK 2.3.1
+        uses: actions/checkout@v4
+        with:
+          repository: raspberrypi/pico-sdk
+          ref: '2.3.1'
+          path: pico-sdk
+          submodules: recursive
+          persist-credentials: false
+      - name: Build native storage test
         run: |
-          gcc -std=c11 -Wall -Wextra -Werror -O2 -g \
-            -fsanitize=address,undefined -fno-omit-frame-pointer \
-            VGA/tests/graphics_test.c VGA/core/sprites.c \
-            VGA/core/video_memory.c VGA/graphics/renderer.c \
-            -o graphics_test
-      - name: Run graphics regression tests
-        env:
-          UBSAN_OPTIONS: halt_on_error=1
-        run: ./graphics_test
+          cmake -S VGA-2350/tests/storage -B build-storage-host -G Ninja \
+            -DPICO_SDK_PATH="${{ github.workspace }}/pico-sdk" -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-storage-host --parallel 2
+      - name: Run FAT16 and FAT32 tests
+        run: ctest --test-dir build-storage-host --output-on-failure --no-tests=error
 
   firmware:
+    name: Firmware (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rp2040-zero
+            source: VGA-2040
+            board: waveshare_rp2040_zero
+            target: pet_vga
+          - name: olimex-xxl
+            source: VGA-2350
+            board: olimex_rp2350_xxl
+            target: pet_vga
+          - name: pga2350
+            source: VGA-2350
+            board: pimoroni_pga2350
+            target: pet_vga
+          - name: busmon
+            source: busmon
+            board: olimex_rp2350_xxl
+            target: bus_monitor
     env:
       PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
     steps:
@@ -46,14 +83,23 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Configure firmware
-        run: cmake -S VGA -B build-vga -G Ninja -DPICO_BOARD=waveshare_rp2040_zero -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S "${{ matrix.source }}" -B build-firmware -G Ninja -DPICO_BOARD="${{ matrix.board }}" -DCMAKE_BUILD_TYPE=Release
       - name: Build firmware
-        run: cmake --build build-vga --parallel 2
+        run: cmake --build build-firmware --parallel 2
+      - name: Verify primary artifacts
+        run: |
+          test -s "build-firmware/${{ matrix.target }}.uf2"
+          test -s "build-firmware/${{ matrix.target }}.elf"
+      - name: Verify standalone AV test
+        if: matrix.board == 'pimoroni_pga2350'
+        run: |
+          test -s build-firmware/pga2350_av_test.uf2
+          test -s build-firmware/pga2350_av_test.elf
       - name: Upload UF2 and ELF
         uses: actions/upload-artifact@v4
         with:
-          name: picovga-rp2040
+          name: picovga-${{ matrix.name }}
           path: |
-            build-vga/pet_vga.uf2
-            build-vga/pet_vga.elf
+            build-firmware/*.uf2
+            build-firmware/*.elf
           if-no-files-found: error

@@ -110,7 +110,7 @@ static void test_color_clipping_and_transparency(void)
         renderer_render_scanline(0, buffer);
         for (uint16_t px = 0; px < LOGICAL_WIDTH; px++) {
             uint8_t expected = 5u;
-            if (px >= x && px - x < 16u) {
+            if (px >= x && px - x < 16) {
                 uint16_t offset = px - x;
                 uint8_t value = row[offset / 2u];
                 value = (offset & 1u) ? value & 15u : value >> 4;
@@ -135,7 +135,7 @@ static void test_mono_clipping_and_priority(void)
         renderer_render_scanline(0, buffer);
         for (uint16_t px = 0; px < LOGICAL_WIDTH; px++) {
             uint8_t expected = 0u;
-            if (px >= x && px - x < 16u &&
+            if (px >= x && px - x < 16 &&
                 (0x8000u >> (px - x) & 0xA55Au)) {
                 expected = 3u;
             }
