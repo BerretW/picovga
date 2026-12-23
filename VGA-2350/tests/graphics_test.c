@@ -377,6 +377,59 @@ static void test_sprite_transform(void)
     video_memory_clear(0);
 }
 
+static uint8_t query_sprite_collision(uint8_t first, uint8_t second)
+{
+    uint8_t packet[] = {27, 12, first, second};
+    send(packet, sizeof(packet));
+    return sprites_collision_status();
+}
+
+static void test_sprite_collision(void)
+{
+    uint8_t transform_a[] = {27, 11, 0, 32, 8, 3};
+    uint8_t transform_b[] = {27, 11, 1, 8, 32, 0};
+    uint8_t reset_a[] = {27, 11, 0, 16, 16, 0};
+    uint8_t reset_b[] = {27, 11, 1, 16, 16, 0};
+    sprites_reset();
+    assert(sprites_move(0, 10, 20, true) == SPR_OK);
+    assert(sprites_move(1, 26, 20, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 0);
+    assert(query_sprite_collision(0, 0) == 0);
+
+    assert(sprites_move(1, 25, 20, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 1);
+    send(transform_a, sizeof(transform_a));
+    assert(sprites_transform_status() == 0);
+    assert(sprites_move(1, 41, 20, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 1);
+    assert(sprites_move(1, 42, 20, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 0);
+
+    assert(sprites_move(1, 41, 27, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 1);
+    assert(sprites_move(1, 41, 28, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 0);
+    send(transform_b, sizeof(transform_b));
+    assert(sprites_transform_status() == 0);
+    assert(sprites_move(1, 41, 27, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 1);
+    assert(sprites_move(1, 42, 27, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 0);
+    assert(sprites_move(1, 41, 27, false) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 0);
+
+    assert(sprites_move(0, 319, 239, true) == SPR_OK);
+    assert(sprites_move(1, 319, 239, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 1);
+    send(reset_a, sizeof(reset_a));
+    send(reset_b, sizeof(reset_b));
+    assert(sprites_move(0, 80, 80, true) == SPR_OK);
+    assert(sprites_move(1, 96, 80, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 0);
+    sprites_reset();
+    assert(sprites_collision_status() == 0);
+}
+
 static void test_band_membership(void)
 {
     RenderLine buffer;
@@ -656,6 +709,7 @@ int main(void)
     test_text_palette();
     test_sprite_palettes();
     test_sprite_transform();
+    test_sprite_collision();
     test_device_dispatch();
     test_layers();
 #endif

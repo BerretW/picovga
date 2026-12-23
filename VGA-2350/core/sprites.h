@@ -50,6 +50,7 @@ const volatile uint32_t *sprites_get_configs(void);
 #ifdef PICOVGA_PGA2350
 const volatile uint8_t *sprites_get_band(uint16_t y);
 uint8_t sprites_transform_status(void);
+uint8_t sprites_collision_status(void);
 #endif
 const volatile SpriteSpan *sprites_get_row(uint8_t id, uint8_t bank,
                                            uint8_t row);

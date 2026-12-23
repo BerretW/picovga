@@ -144,7 +144,7 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+11` | `$C0FB` | SPR_Y | Pracovní souřadnice Y | Pracovní Y |
 | `BA+12` | `$C0FC` | SPR_VISIBLE | 0 = skrýt, nenulová hodnota = zobrazit | Pracovní viditelnost (0/1) |
 | `BA+13` | `$C0FD` | SPR_APPLY / STATUS | Jen zápis 1 potvrdí X, Y a viditelnost najednou, bez změny bitmapy | Výsledek posledního výběru nebo potvrzení: 0 OK, 1 neplatné ID, 2 poloha mimo obraz |
-| `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafiky, 2 = načtený bajt, 3 = čas rendereru. A5 přidává 4–6 = SD, 7 = audio, 8 = diagnostika sběrnice. A6 přidává 9–10 pro transformace spritů. | Obsah vybrané banky; v bance 0 vždy 255 |
+| `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafiky, 2 = načtený bajt, 3 = čas rendereru. A5 přidává 4–6 = SD, 7 = audio, 8 = diagnostika sběrnice. A6 přidává 9–10 pro transformace spritů a 11 pro výsledek kolize. | Obsah vybrané banky; v bance 0 vždy 255 |
 | `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | `$A6` (166), `$A5` (165) nebo starší `$A4` (164), nikoli ID zvolené palety |
 
 Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Ve starém
@@ -996,6 +996,7 @@ hodnota zobrazuje. Vymazání textové obrazovky sprity neskryje.
 | Nahrát vícebarevný sprite | `$1B,$03,ID,X_LO,X_HI,Y,bitmapa[128],EN` | 135 |
 | Vybrat paletu spritu (jen PGA2350) | `$1B,$07,ID,paleta` | 4 |
 | Změnit velikost a zrcadlení (jen vývojový PGA2350) | `$1B,$0B,ID,šířka,výška,příznaky` | 6 |
+| Dotaz na kolizi dvou spritů (jen vývojový PGA2350) | `$1B,$0C,ID_A,ID_B` | 4 |
 | Nahradit znak 8 × 8 | `$1B,$04,kód,bitmapa[8]` | 11 |
 | Obnovit původní znak | `$1B,$05,kód` | 3 |
 
@@ -1062,6 +1063,21 @@ výřez se musí přesunout na odpovídající roh. Například zadejte postupn�
 `32`, Enter, `8`, Enter, `1`, Enter: vznikne široký nízký sprite s výřezem
 vpravo nahoře. Test zobrazuje povolené hodnoty i zadané nastavení. Pro ukončení
 zadejte šířku 0. Vývojovou verzi zatím nepovažujte za hardwarově ověřenou.
+
+### Dotaz na kolizi spritů — vývojový firmware PGA2350
+
+Paket `$1B,$0C,ID_A,ID_B` jednorázově porovná obdélníky dvou spritů. Výsledek
+čtěte z banky `11`: **0** znamená bez průniku a **1** průnik. Po čtení vraťte
+banku 0. Dotaz na stejné ID vrací 0; skrytý sprite se neúčastní kolize.
+Používají se aktuální souřadnice a rozměry po transformaci (šířka a výška
+nezávisle 8, 16 nebo 32). Dotyk hran není kolize. Jde o kontrolu obdélníků,
+nikoli neprůhledných pixelů, proto průhledné části tvaru výsledek neovlivní.
+
+Výsledek popisuje pouze poslední úplný paket kolizního dotazu. Nový dotaz
+přepíše předchozí výsledek; nejde o automatické sledování kolizí ani seznam
+párů. Pro test hran, transformovaných rozměrů a skrytých spritů použijte
+[test kolizí](../examples/pga2350-sprite-collision.bas). Je určen pro A6
+firmware s API ID 166.
 
 [Interaktivní test palet spritů](../examples/pga2350-sprite-palettes.bas)
 spusťte po resetu. Test přepíše palety 1–15; paletu 0 ponechá pro čitelný text.

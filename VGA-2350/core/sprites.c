@@ -11,6 +11,7 @@ static SpriteState sprite_state;
 #include "../hardware/audio.h"
 static uint8_t device_group;
 static uint8_t transform_status;
+static uint8_t collision_status;
 
 static void dispatch_device(void)
 {
@@ -50,6 +51,7 @@ static void mark_bands(uint8_t id, uint32_t config, bool present)
 }
 
 uint8_t sprites_transform_status(void) { return transform_status; }
+uint8_t sprites_collision_status(void) { return collision_status; }
 
 static int sprite_scale(uint8_t size)
 {
@@ -57,6 +59,30 @@ static int sprite_scale(uint8_t size)
     if (size == 8u) return 1;
     if (size == 32u) return 2;
     return -1;
+}
+
+static unsigned sprite_extent(uint32_t config, unsigned shift)
+{
+    unsigned scale = (config >> shift) & 3u;
+    return scale == 1u ? 8u : scale == 2u ? 32u : 16u;
+}
+
+static bool sprites_overlap(uint8_t first, uint8_t second)
+{
+    if (first == second) return false;
+    uint32_t a = sprite_state.config[first], b = sprite_state.config[second];
+    if (!(a & SPRITE_ENABLED) || !(b & SPRITE_ENABLED)) return false;
+
+    unsigned ax = a & SPRITE_X_MASK;
+    unsigned ay = (a >> SPRITE_Y_SHIFT) & 0xffu;
+    unsigned bx = b & SPRITE_X_MASK;
+    unsigned by = (b >> SPRITE_Y_SHIFT) & 0xffu;
+    unsigned ar = ax + sprite_extent(a, SPRITE_SCALE_X_SHIFT);
+    unsigned ab = ay + sprite_extent(a, SPRITE_SCALE_Y_SHIFT);
+    unsigned br = bx + sprite_extent(b, SPRITE_SCALE_X_SHIFT);
+    unsigned bb = by + sprite_extent(b, SPRITE_SCALE_Y_SHIFT);
+
+    return ax < br && bx < ar && ay < bb && by < ab;
 }
 #endif
 
@@ -172,6 +198,11 @@ static void sprite_apply_packet(void)
         return;
     }
 #ifdef PICOVGA_PGA2350
+    if (sprite_state.receiver_opcode == 0x0cu) {
+        uint8_t other = sprite_state.receiver_data[1];
+        collision_status = sprites_overlap(id, other) ? 1u : 0u;
+        return;
+    }
     if (sprite_state.receiver_opcode == 0x0bu) {
         int sx = sprite_scale(sprite_state.receiver_data[1]);
         int sy = sprite_scale(sprite_state.receiver_data[2]);
@@ -278,6 +309,8 @@ bool graphics_receive_byte(uint8_t data)
                 sprite_state.receiver_size = 2u;
             } else if (data == 0x0bu) {
                 sprite_state.receiver_size = 4u;
+            } else if (data == 0x0cu) {
+                sprite_state.receiver_size = 2u;
 #endif
             } else {
                 sprite_state.receiver_state = SPRITE_RX_IDLE;
@@ -337,6 +370,7 @@ void sprites_reset(void)
     sprite_state.receiver_state = SPRITE_RX_IDLE;
 #ifdef PICOVGA_PGA2350
     transform_status = 0u;
+    collision_status = 0u;
 #endif
     for (unsigned int id = 0; id < SPRITE_COUNT; id++) {
 #ifdef PICOVGA_PGA2350
