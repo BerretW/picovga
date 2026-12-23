@@ -4,6 +4,11 @@
 #include "sprites.h"
 #include "text_palette.h"
 #include "layers.h"
+#ifdef PICOVGA_PGA2350
+#include "storage.h"
+#include "../hardware/audio.h"
+#include "../hardware/bus.h"
+#endif
 #include "../hardware/board.h"
 #include "../config/board_config.h"
 
@@ -68,10 +73,18 @@ void registers_enable_pio_read_cache(void)
 #ifdef PICOVGA_PGA2350
 static uint8_t response_bank;
 
+static uint8_t response(void)
+{
+    if (response_bank == 8) return bus_rx_stalls();
+    if (response_bank == 7) return audio_status();
+    if (response_bank >= 4) return storage_response(response_bank);
+    return layers_response(response_bank);
+}
+
 void registers_poll_graphics(void)
 {
     layers_step();
-    uint8_t reply=layers_response(response_bank);
+    uint8_t reply=response();
     if ((uint8_t)read_regs[REG_SPR_MAX_ID]!=reply)
         registers_store_read(REG_SPR_MAX_ID,reply);
 }
@@ -111,7 +124,9 @@ void registers_init(void)
     registers_store_read(REG_SPR_MAX_ID, SPRITE_COUNT - 1u);
     text_palette_init();
     layers_init();
-    registers_store_read(REG_API_ID, 0xA4);
+    storage_init();
+    audio_init();
+    registers_store_read(REG_API_ID, 0xA5);
 #endif
 }
 
@@ -202,9 +217,9 @@ void registers_write(uint8_t register_id, uint8_t data)
             }
             break;
         case REG_SPR_MAX_ID:
-            if (data<=3) {
+            if (data<=8) {
                 response_bank=data;
-                registers_store_read(REG_SPR_MAX_ID,layers_response(data));
+                registers_store_read(REG_SPR_MAX_ID,response());
             }
             break;
         case REG_API_ID:
@@ -281,6 +296,8 @@ void registers_reset(void)
 #ifdef PICOVGA_PGA2350
     text_palette_reset();
     layers_reset();
+    storage_reset();
+    audio_reset();
     response_bank=0;
     registers_store_read(REG_SPR_MAX_ID,255);
     select_sprite(0);

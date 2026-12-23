@@ -34,7 +34,10 @@ and [PGA module](../VGA-2350/Pimoroni_PGA2350_Schematic.pdf).
 | 18 | IRQ transistor, not driven |
 | 19-21, 22-24, 25-27 | R1-R3, G1-G3, B1-B3 |
 | 28, 29 | HSYNC, VSYNC |
-| 30-31, 32-35 | Stereo audio and SPI, unused |
+| 30, 31 | Left and right PWM audio; A5 game synthesizer |
+| 32 | SPI0 RX: card MISO / DO |
+| 33 | SD chip select (active low, driven by firmware) |
+| 34, 35 | SPI0 SCK and TX (card MOSI / DI) |
 | 47 | On-module PSRAM CS, reserved |
 
 There is no firmware status LED. The VGA timing uses the same unqualified
@@ -42,6 +45,10 @@ There is no firmware status LED. The VGA timing uses the same unqualified
 and sync first (31.5 kHz horizontal, 60 Hz vertical). Standalone VGA and
 stereo audio have been observed on this carrier; the AV test does not
 exercise the bus.
+
+The development A5 profile expects 3.3 V SD logic and a common ground. No
+card-detect or write-protect contact is assumed. The card is optional: boot,
+graphics and the synthesizer do not depend on successful card initialization.
 
 For 65C02 bring-up, load the normal `pet_vga.uf2`, not `pga2350_av_test.uf2`.
 Check for the `PGA2350 / VGA TEST.` banner. Set `BA` on line 15 of both BASIC

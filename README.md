@@ -9,6 +9,12 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 Na prototypu prošly funkční testy včetně šestivrstevného obrazu s pohybujícími
 se pozadími. Po nahrání vrací `PRINT PEEK(49407)` hodnotu `164`.
 
+**Vývojová verze PGA2350:** API `$A5` (165) přidává herní stereo syntezátor
+a SD na SPI0. Původní stabilní obraz A4 výše není nahrazen.
+Před testem na desce viz [rozhraní zvuku a SD](docs/PicoVGA-dokumentace.md#zvuk-a-sd-pga2350-api-a5).
+Začněte [poslechovým testem bez karty](examples/pga2350-audio.bas), potom
+[testem karty a volitelným zápisem nového souboru](examples/pga2350-sd.bas).
+
 > **Hardware je experimentální.** Časování a elektrická bezpečnost
 > obousměrné sběrnice dosud nejsou plně ověřené. Před vlastním zapojením
 > si přečtěte [důležitá omezení](docs/PicoVGA-dokumentace.md#stav-a-důležitá-omezení)

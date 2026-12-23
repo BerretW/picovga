@@ -11,7 +11,10 @@ typedef enum {
     SPRITE_RX_OPCODE,
     SPRITE_RX_PAYLOAD,
 #ifdef PICOVGA_PGA2350
-    SPRITE_RX_LAYERS
+    SPRITE_RX_LAYERS,
+    SPRITE_RX_DEVICE_OP,
+    SPRITE_RX_DEVICE_SIZE,
+    SPRITE_RX_DEVICE_DATA
 #endif
 } SpriteReceiverState;
 
@@ -28,7 +31,11 @@ typedef struct {
     uint8_t receiver_size;
     uint8_t receiver_offset;
     uint8_t receiver_bank;
+#ifdef PICOVGA_PGA2350
+    uint8_t receiver_data[UINT8_MAX];
+#else
     uint8_t receiver_data[SPRITE_COLOR_BYTES + 5u];
+#endif
 } SpriteState;
 
 /** Reset all sprite configuration and receiver state. */

@@ -1,0 +1,18 @@
+/* Retain the SDK copy_to_ram convention for .flashdata, but execute the
+   filesystem worker and SPI card transactions from XIP, not scanout SRAM. */
+SECTIONS
+{
+    .storage_xip : {
+        *ff.c.obj(.text* .rodata*)
+        *ff.c.o(.text* .rodata*)
+        *storage.c.obj(.text* .rodata*)
+        *storage.c.o(.text* .rodata*)
+        *sd_spi.c.obj(.text* .rodata*)
+        *sd_spi.c.o(.text* .rodata*)
+        . = ALIGN(4);
+    } > TEXT_STORE
+    .rodata : {
+        *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.flashdata*)))
+        . = ALIGN(4);
+    } > TEXT_STORE
+}

@@ -1,0 +1,18 @@
+# ff.c and ff.h use quoted sibling includes. Stage pristine library files
+# beside our private ffconf rather than editing the SDK or relying on -I order.
+set(ffsrc "${PICO_SDK_PATH}/lib/tinyusb/lib/fatfs/source")
+set(fatfs_hash_ff.c 277dd6cb807135e6cc3c5d16525e9881275c2754f36b40446c3941c6b1bf8675)
+set(fatfs_hash_ff.h 7bddebd3db5ced9f78d925ac9817bb4b6fc33709aa3800b408895805fffe5eee)
+set(fatfs_hash_diskio.h 901d6670aeea2c4fcc6e1c2f38866e142069627a95c9b023eb7a4bf991e47a04)
+set(ffdir "${CMAKE_CURRENT_BINARY_DIR}/pga_fatfs")
+file(MAKE_DIRECTORY "${ffdir}")
+foreach(f ff.c ff.h diskio.h)
+    file(READ "${ffsrc}/${f}" content)
+    string(REPLACE "\r\n" "\n" content "${content}")
+    string(SHA256 digest "${content}")
+    if(NOT digest STREQUAL "${fatfs_hash_${f}}")
+        message(FATAL_ERROR "Unexpected FatFs ${f} (${digest}); require SDK 2.3.1 TinyUSB FatFs R0.15 patch1")
+    endif()
+    configure_file("${ffsrc}/${f}" "${ffdir}/${f}" COPYONLY)
+endforeach()
+configure_file("${CMAKE_CURRENT_LIST_DIR}/ffconf.h" "${ffdir}/ffconf.h" COPYONLY)

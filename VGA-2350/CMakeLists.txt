@@ -68,8 +68,16 @@ if(NOT PICOVGA_RENDER_PROFILE_PIN STREQUAL "")
 endif()
 
 if(PICO_BOARD STREQUAL "pimoroni_pga2350")
-    target_compile_definitions(pet_vga PRIVATE PICOVGA_PGA2350)
+    # Core 0 can take bus/audio interrupts inside FatFs. Reserve all scratch Y
+    # for its stack; core 1 keeps its own scratch X scanout stack.
+    target_compile_definitions(pet_vga PRIVATE PICOVGA_PGA2350 PICO_STACK_SIZE=0x1000)
+    pico_set_program_version(pet_vga "A5-dev")
     target_sources(pet_vga PRIVATE core/text_palette.c core/layers.c)
+    target_sources(pet_vga PRIVATE core/synth.c hardware/audio.c hardware/sd_spi.c)
+    target_link_libraries(pet_vga hardware_spi)
+    include(storage/storage.cmake)
+    pico_add_linker_script_override_path(pet_vga "${CMAKE_CURRENT_SOURCE_DIR}/link"
+        FILES section_copy_to_ram_rodata.incl)
 endif()
 
 # Assemble the same GPIO constants that the C driver uses.

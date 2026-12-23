@@ -137,8 +137,8 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+11` | `$C0FB` | SPR_Y | Pracovní souřadnice Y | Pracovní Y |
 | `BA+12` | `$C0FC` | SPR_VISIBLE | 0 = skrýt, nenulová hodnota = zobrazit | Pracovní viditelnost (0/1) |
 | `BA+13` | `$C0FD` | SPR_APPLY / STATUS | Jen zápis 1 potvrdí X, Y a viditelnost najednou, bez změny bitmapy | Výsledek posledního výběru nebo potvrzení: 0 OK, 1 neplatné ID, 2 poloha mimo obraz |
-| `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafické operace, 2 = načtený bajt, 3 = čas rendereru; ostatní ignoruje | Obsah vybrané banky; v bance 0 vždy 255 |
-| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | `$A4` (164), nikoli ID zvolené palety |
+| `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafiky, 2 = načtený bajt, 3 = čas rendereru. Vývojové A5 přidává 4–6 = SD, 7 = audio, 8 = diagnostika sběrnice. Ostatní ignoruje. | Obsah vybrané banky; v bance 0 vždy 255 |
+| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | Vývojový `$A5` (165), stabilní `$A4` (164), nikoli ID zvolené palety |
 
 Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Ve starém
 osmiregistrovém firmwaru může jít o alias CONTROL (bit 7 = 0), nikoli
@@ -365,6 +365,62 @@ Po zadání čísla se **tentýž obraz** přebarví do modrých a zelených ods
 Další vstup změní jen index 0 na červenou (včetně okraje). Poslední vstup
 vrátí původní paletu. [Test portů](../examples/pga2350-ports.bas) nyní
 podporuje API 163 i 164; úspěšný průchod vypíše `PASS: 16 PORTS, MAX ID` a 255.
+
+## Zvuk a SD (PGA2350, API A5)
+
+Všechny příkazy se zapisují do `BA+0` jako `27,skupina,op,N,data[N]`.
+Skupina **9** je šestihlasý stereo syntezátor, **10** je SD. Uvnitř dat je
+`27` běžný bajt. Během jednoho paketu nevkládejte znaky terminálu. Pro čtení
+výsledku vyberte banku zápisem do `BA+14` a čtěte tentýž port. PEEK
+nespotřebovává data. Po skončení vyberte banku 0. Zápis do `BA+15` stále
+vybírá textovou paletu, nikoli periférii.
+
+Karta není potřebná pro start ani pro zvuk. Přístup do souborů FAT16/32
+a přímé čtení/zápis sektorů se navzájem vylučují. Nepoužívejte RAW zápis
+na kartě s důležitými daty. Před vyjmutím dokončete zápisy a odpojte svazek.
+Fyzický reset ani odpojení napájení nejsou náhradou za sync/close.
+Formáty SD příkazů a návratové stavy popisuje [ovladač SD](PGA2350-SD.md).
+
+**Syntezátor (skupina 9):** tři hlasy v každé skupině (0–2 a 3–5).
+Je podobný možnostmi SAA1099, ale jeho registry ani skladby nejsou přímo
+kompatibilní. Všechny 16bitové hodnoty jsou little-endian.
+
+| op | N | Data | Význam |
+|---:|---:|---|---|
+| 0 | 0 | – | Ztišit a obnovit výchozí nastavení všech hlasů |
+| 1 | 5 | hlas, Hz_LO, Hz_HI, stereo, příznaky | 0 Hz vypne hlas, 1–16000 Hz jej povolí. Stereo = 16×pravá + levá (obě 0–15). Příznaky: 1 tón, 2 šum, 4 obálka skupiny, lze sčítat. |
+| 2 | 3 | skupina, Hz_LO, Hz_HI | Rychlost posuvu šumu 1–16000 Hz, skupina 0/1 |
+| 3 | 4 | skupina, tvar, krok_LO, krok_HI | Obálka: 0 náběh, 1 pokles, 2 trojúhelník; bit 7 = opakování. Jeden krok trvá 1–65535 vzorků při 32 kHz. Nastavení ji znovu spustí. |
+| 4 | 1 | skupina | Znovu spustit obálku |
+| 5 | 1 | enable | 0 mute, 1 povolit výstup; po resetu vypnuto |
+
+Například `27,9,1,5,0,184,1,3,1` nastaví hlas 0 na 440 Hz jen vlevo,
+na nízkou hlasitost 3. `27,9,5,1,1` ho pak pustí. Stavová banka 7:
+dolní nibble 0 OK, 1 neznámá operace, 2 délka, 3 hodnota. Horní nibble je
+saturovaný čítač zjištěných opožděných audio bloků, nikoli počet ztracených
+vzorků. [Poslechový BASIC test](../examples/pga2350-audio.bas) spusťte
+s nízkou hlasitostí zesilovače. Postupně zkouší levý a pravý kanál,
+současné tóny a šum s obálkou; mezi kroky zadejte číslo a Enter.
+Vypíše také případnou chybu příkazu a počet opožděných bloků. Není to
+přehrávač WAV.
+
+[SD test](../examples/pga2350-sd.bas) nejprve pouze čte sektor 0 a
+kapacitu vypisuje jako čtyři bajty od nejnižšího. Číslem `1` lze volitelně
+vytvořit nový `/PGADEMO.TXT` a ověřit jej po odpojení a opětovném připojení
+svazku; `0` skončí bez zápisu. Existující soubor se nepřepisuje. Při chybě
+test vypíše číslo operace a diagnostiku SD a FatFs. Oba testy používají
+syntaxi interpreteru Appartus BASIC, včetně číselného vstupu.
+
+Při zátěžovém testu sledujte současně obraz, zvuk a banku 8: je to počet
+zjištěných stavů plného RX FIFO se zablokovaným zápisem PIO (od resetu,
+nejvýše 255, více událostí se může sloučit). Není to přesný počet ztracených
+transakcí. Nenulová hodnota vyžaduje ověřit časování hostitele. Banka 3
+nadále ukazuje čas přípravy dvojice VGA řádků. Jako referenci pro porovnání
+použijte stejnou scénu na stabilním A4, ne pouze prázdnou obrazovku.
+V [demu vrstev](../examples/pga2350-layers.bas) zvolte na A5 **6**, potom
+lowres nebo hires. Program použije šest hlasů, posouvá obě mapy a opakovaně
+**pouze čte** sektor 0. Po skončení má být počet výpadků zvuku i RX stallů 0.
+V hires sdílí L0 stránku s lowres – přepnutí úmyslně nepřevádí její obsah.
 
 ## Bitmapa a šest vrstev (PGA2350, API A4)
 

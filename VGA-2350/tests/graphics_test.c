@@ -15,6 +15,19 @@
 static uint8_t test_color;
 static bool test_cursor;
 
+#ifdef PICOVGA_PGA2350
+#include "../hardware/audio.h"
+#include "../core/storage.h"
+static uint8_t device, command, payload[255];
+static unsigned length, calls;
+static void record_device(uint8_t group, uint8_t op, const uint8_t *p, unsigned n)
+{
+    device=group; command=op; length=n; ++calls;
+    memcpy(payload,p,n);
+}
+void audio_command(uint8_t op,const uint8_t *p,unsigned n) { record_device(9,op,p,n); }
+void storage_command(uint8_t op,const uint8_t *p,unsigned n) { record_device(10,op,p,n); }
+#endif
 uint8_t registers_get_color(void) { return test_color; }
 uint8_t registers_get_control(void) { return test_cursor; }
 uint8_t registers_get_cursor_x(void) { return 0u; }
@@ -37,6 +50,25 @@ static void upload_color(uint8_t id, uint16_t x, uint8_t y,
     packet[134] = 1;
     send(packet, sizeof(packet));
 }
+
+#ifdef PICOVGA_PGA2350
+static void test_device_dispatch(void)
+{
+    const uint8_t sector[]={27,10,0x19,4,128,0,27,42};
+    const uint8_t audio[]={27,9,3,0};
+    sprites_reset();
+    send(sector,sizeof(sector)-1); assert(calls==0);
+    send(sector+sizeof(sector)-1,1);
+    assert(calls==1 && device==10 && command==0x19 && length==4 && payload[2]==27);
+    send(audio,sizeof(audio));
+    assert(calls==2 && device==9 && command==3 && length==0);
+    uint8_t large[259]={27,10,0xff,255};
+    memset(large+4,27,255); send(large,sizeof(large));
+    assert(calls==3 && length==255 && payload[254]==27 && !graphics_receive_byte('A'));
+    send(sector,5); sprites_reset();
+    assert(!graphics_receive_byte('A') && calls==3);
+}
+#endif
 
 static void upload_mono(uint8_t id, uint16_t x, uint8_t y,
                         uint16_t bits, uint8_t color)
@@ -499,6 +531,7 @@ int main(void)
 #ifdef PICOVGA_PGA2350
     test_text_palette();
     test_sprite_palettes();
+    test_device_dispatch();
     test_layers();
 #endif
 #ifdef PICOVGA_PGA2350

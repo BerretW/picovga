@@ -5,8 +5,20 @@
 #include "video_memory.h"
 #include "text_palette.h"
 #include "layers.h"
-
 static SpriteState sprite_state;
+#ifdef PICOVGA_PGA2350
+#include "storage.h"
+#include "../hardware/audio.h"
+static uint8_t device_group;
+
+static void dispatch_device(void)
+{
+    if (device_group == 9)
+        audio_command(sprite_state.receiver_opcode, sprite_state.receiver_data, sprite_state.receiver_size);
+    else
+        storage_command(sprite_state.receiver_opcode, sprite_state.receiver_data, sprite_state.receiver_size);
+}
+#endif
 
 #ifdef PICOVGA_PGA2350
 // One byte per eight consecutive IDs. Core 0 owns all writes.
@@ -203,6 +215,11 @@ bool graphics_receive_byte(uint8_t data)
             return false;
         case SPRITE_RX_OPCODE:
 #ifdef PICOVGA_PGA2350
+            if (data == 9 || data == 10) {
+                device_group = data;
+                sprite_state.receiver_state = SPRITE_RX_DEVICE_OP;
+                return true;
+            }
             if (data==8) {
                 sprite_state.receiver_state=SPRITE_RX_LAYERS;
                 return true;
@@ -233,6 +250,27 @@ bool graphics_receive_byte(uint8_t data)
             sprite_state.receiver_state = SPRITE_RX_PAYLOAD;
             return true;
 #ifdef PICOVGA_PGA2350
+        case SPRITE_RX_DEVICE_OP:
+            sprite_state.receiver_opcode = data;
+            sprite_state.receiver_state = SPRITE_RX_DEVICE_SIZE;
+            return true;
+        case SPRITE_RX_DEVICE_SIZE:
+            sprite_state.receiver_offset = 0;
+            sprite_state.receiver_size = data;
+            if (data) {
+                sprite_state.receiver_state = SPRITE_RX_DEVICE_DATA;
+            } else {
+                dispatch_device();
+                sprite_state.receiver_state = SPRITE_RX_IDLE;
+            }
+            return true;
+        case SPRITE_RX_DEVICE_DATA:
+            sprite_state.receiver_data[sprite_state.receiver_offset++] = data;
+            if (sprite_state.receiver_offset == sprite_state.receiver_size) {
+                dispatch_device();
+                sprite_state.receiver_state = SPRITE_RX_IDLE;
+            }
+            return true;
         case SPRITE_RX_LAYERS:
             if (layers_receive(data)) sprite_state.receiver_state=SPRITE_RX_IDLE;
             return true;

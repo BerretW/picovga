@@ -10,6 +10,16 @@
 #include "hardware/pio.h"
 #include "bus_65c02.pio.h"
 #include "bus_sample.h"
+#ifdef PICOVGA_PGA2350
+#include "../core/storage.h"
+#include "hardware/irq.h"
+static uint8_t rx_stalls;
+#ifndef PICOVGA_IGNORE_BUS_RESET
+static volatile bool reset_pulse;
+#endif
+
+uint8_t bus_rx_stalls(void) { return rx_stalls; }
+#endif
 
 _Static_assert(PIN_CS == PIN_MEM_R + 1 && PIN_D7 == PIN_D0 + 7 &&
                PIN_A5 == PIN_A0 + 5, "Unexpected PIO bus layout");
@@ -224,14 +234,19 @@ void bus_init(void)
     pio_sm_set_enabled(PIO_BUS_WRITE_BLOCK, SM_BUS_WRITE, true);
 }
 
-void bus_core0_loop(void)
+static void bus_service(void)
 {
 #ifndef PICOVGA_IGNORE_BUS_RESET
-    bool in_reset = false;
+    static bool in_reset;
 #endif
 
-    while (true) {
+    for (unsigned batch = 0; batch < 8; ++batch) {
 #ifdef PICOVGA_PGA2350
+        uint32_t stalled = 1u << (PIO_FDEBUG_RXSTALL_LSB + SM_BUS_WRITE);
+        if (PIO_BUS_WRITE_BLOCK->fdebug & stalled) {
+            PIO_BUS_WRITE_BLOCK->fdebug = stalled;
+            if (rx_stalls < UINT8_MAX) ++rx_stalls;
+        }
         registers_poll_graphics();
 #endif
 #if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
@@ -246,7 +261,14 @@ void bus_core0_loop(void)
         }
 #endif
 #ifndef PICOVGA_IGNORE_BUS_RESET
-        if (!gpio_get(PIN_RESET)) {
+        bool reset = !gpio_get(PIN_RESET);
+#ifdef PICOVGA_PGA2350
+        if (reset_pulse) {
+            reset_pulse = false;
+            reset = true;
+        }
+#endif
+        if (reset) {
             if (!in_reset) {
                 in_reset = true;
                 pio_sm_set_enabled(PIO_BUS_WRITE_BLOCK, SM_BUS_WRITE, false);
@@ -254,8 +276,11 @@ void bus_core0_loop(void)
                 sprites_reset();
                 video_memory_reset_glyphs();
                 registers_reset();
+#ifdef PICOVGA_PGA2350
+                rx_stalls = 0;
+#endif
             }
-            continue;
+            return;
         } else if (in_reset) {
             in_reset = false;
             pio_sm_restart(PIO_BUS_WRITE_BLOCK, SM_BUS_WRITE);
@@ -281,6 +306,42 @@ void bus_core0_loop(void)
             } else {
                 registers_write(register_id, data);
             }
-        }
+        } else return;
     }
+}
+
+#ifdef PICOVGA_PGA2350
+#ifndef PICOVGA_IGNORE_BUS_RESET
+static void reset_edge(uint gpio, uint32_t events)
+{
+    (void)gpio;
+    if (events & GPIO_IRQ_EDGE_FALL) reset_pulse = true;
+    irq_set_pending(PIO0_IRQ_0);
+}
+#endif
+#endif
+
+void bus_core0_loop(void)
+{
+#ifdef PICOVGA_PGA2350
+    // The preemptible foreground owns all FatFs/SPI operations. Only this
+    // IRQ consumes bus transactions, including while the card is busy.
+    irq_set_exclusive_handler(PIO0_IRQ_0, bus_service);
+    irq_set_priority(PIO0_IRQ_0, 0x40);
+    pio_set_irq0_source_enabled(PIO_BUS_WRITE_BLOCK, pis_sm0_rx_fifo_not_empty + SM_BUS_WRITE, true);
+#if !defined(PICOVGA_READ_DIAGNOSTIC) && !defined(PICOVGA_DMA_DIAGNOSTIC)
+    pio_set_irq0_source_enabled(PIO_BUS_READ_BLOCK, pis_interrupt0, true);
+#endif
+    irq_set_enabled(PIO0_IRQ_0, true);
+#ifndef PICOVGA_IGNORE_BUS_RESET
+    gpio_set_irq_enabled_with_callback(PIN_RESET, GPIO_IRQ_EDGE_FALL | GPIO_IRQ_EDGE_RISE,
+                                       true, reset_edge);
+#endif
+    while (true) {
+        irq_set_pending(PIO0_IRQ_0);
+        storage_poll();
+    }
+#else
+    while (true) bus_service();
+#endif
 }
