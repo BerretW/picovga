@@ -56,7 +56,8 @@ card-detect or write-protect contact is assumed. The card is optional: boot,
 graphics and the synthesizer do not depend on successful card initialization.
 
 For 65C02 bring-up, load the normal `pet_vga.uf2`, not `pga2350_av_test.uf2`.
-Check for the `PGA2350 / VGA TEST.` banner. Set `BA` on line 15 of both BASIC
+Check for the `PICOVGA 40X25` banner; A6 additionally shows `PGA2350 / A6-DEV.`
+(the stable A5 has an older banner). Set `BA` on line 15 of both BASIC
 examples to the base address selected by the host's DEV_2 decoder (`49392`
 is only the example default). Start with the [write test](../examples/bus-test.bas);
 it clears the screen and writes a strip of 16 characters and attributes.

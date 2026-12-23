@@ -17,10 +17,18 @@ int main(void)
     registers_init();
     terminal_clear_screen();
 
-    terminal_puts("\x9F\xF6\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF7");
-    terminal_puts("\xF5   \x9E*** \x05COMMODORE PET VGA 40X25 \x9E***    \x9F\xF5");
-    terminal_puts("\xF8\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF4\xF9");
+    terminal_puts("\x9F\xF6");
+    for (unsigned int i = 0; i < TEXT_COLUMNS - 2u; ++i) terminal_putchar(0xF4);
+    terminal_putchar(0xF7);
+    terminal_puts("\xF5        \x9E*** \x05PICOVGA 40X25 \x9E***         \x9F\xF5");
+    terminal_putchar(0xF8);
+    for (unsigned int i = 0; i < TEXT_COLUMNS - 2u; ++i) terminal_putchar(0xF4);
+    terminal_putchar(0xF9);
+#ifdef PICOVGA_PGA2350
+    terminal_puts("\x1E" BOARD_NAME " / A6-DEV.\r\r");
+#else
     terminal_puts("\x1E" BOARD_NAME " / VGA TEST.\r\r");
+#endif
 #ifdef PICOVGA_PGA2350
     terminal_puts("256 SPRITES.\r");
 #endif
