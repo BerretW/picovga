@@ -403,7 +403,22 @@ hodnota zobrazuje. Vymazání textové obrazovky sprity neskryje.
 Po resetu má každý sprite paletu 0. Paket `$07` lze poslat před nahráním
 bitmapy i kdykoli po něm. Platí jen pro zadané ID, nevyžaduje nový přenos
 pixelů a přežije přesun, skrytí i nahrání další bitmapy. Číslo palety mimo
-0–15 se ignoruje. Ukázka: [dva sprity se stejnými pixely a různými paletami](../examples/pga2350-sprite-palettes.bas).
+0–15 se ignoruje.
+
+[Interaktivní test palet spritů](../examples/pga2350-sprite-palettes.bas)
+spusťte po resetu. Test přepíše palety 1–15; paletu 0 ponechá pro čitelný text.
+Na VGA jsou nahoře čtyři stejné pruhované sprity s popiskem `ID/paleta`
+(např. `2/03`). Dole je číslo prohlížené palety a všech 16 jejích vzorků,
+označených hexadecimálně `0` až `F`. Menu ovládáte čísly v BASICu:
+
+- **1 – přiřadit:** zadejte ID 0–3 a paletu 0–15. Změní se vybraný sprite,
+  jeho popisek a dolní náhled, nikoli ostatní sprity nebo text.
+- **2 – náhled:** prohlédněte si jinou paletu bez změny čtyř spritů.
+- **3 – upravit barvu:** zadejte index a složky R, G, B (0–7). Například
+  přiřaďte spritům 0 a 2 paletu 5 a změňte v ní index 15 (`F`) na `(7,0,0)`.
+  Vzorek `F` i pravý pruh obou spritů mají zčervenat. Vzorek `0` ukazuje
+  skutečnou barvu položky, zatímco pixel 0 vícebarevného spritu je průhledný.
+- **0 – konec:** program skončí a nechá výsledek na VGA. Reset vrátí výchozí palety.
 
 Například `$1B,$02,$FF,$2C,$01,$60,$01` přesune již nahraný sprite 255
 na `(300,96)` a zobrazí jej. Tento příklad vyžaduje variantu s 256 ID.
