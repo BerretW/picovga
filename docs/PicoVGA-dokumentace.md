@@ -1005,6 +1005,19 @@ bitmapy i kdykoli po něm. Platí jen pro zadané ID, nevyžaduje nový přenos
 pixelů a přežije přesun, skrytí i nahrání další bitmapy. Číslo palety mimo
 0–15 se ignoruje.
 
+### Metatily a složené sprity
+
+[Demo metatilů a složeného spritu](../examples/pga2350-metatile-metasprite.bas)
+vytvoří pozadí z opakovaných skupin 2 × 2 dlaždic a pohybující se loď
+32 × 32 ze čtyř spritů 16 × 16. Jde o běžné dlaždice a sprity, které hostitel
+umístí vedle sebe; firmware je nespravuje jako jeden objekt. Pohyb proto
+vyžaduje čtyři samostatné příkazy a není atomický. Kolize je nutné řešit
+pro jednotlivé sprity nebo pro celý objekt na hostiteli.
+
+Demo vyžaduje A6, přepíše dlaždice 1–4, mapu BG0 a sprity 0–3. Příprava celé
+mapy v BASICu může trvat; po dokončení animace se vrátí do terminálového režimu.
+Při předčasném přerušení může být pro návrat do výchozího stavu potřeba reset.
+
 ### Velikost a zrcadlení — vývojový firmware PGA2350
 
 Tato funkce **není součástí stabilního UF2 A5**. Vývojová verze A6 vrací
@@ -1078,6 +1091,15 @@ přepíše předchozí výsledek; nejde o automatické sledování kolizí ani s
 párů. Pro test hran, transformovaných rozměrů a skrytých spritů použijte
 [test kolizí](../examples/pga2350-sprite-collision.bas). Je určen pro A6
 firmware s API ID 166.
+
+### Dvou-snímková animace spritu
+
+[BASIC demo animace](../examples/pga2350-sprite-animation.bas) načte dvě
+varianty jednobarevného spritu, střídá jejich viditelnost a pohybuje je po
+obrazovce. Před odesláním dvou krátkých paketů pro přepnutí čeká na VBLANK
+(bit 0 stavového portu `BA+0`). Při pomalém hostiteli, který nestihne oba
+pakety odeslat během VBLANK, může být vidět trhnutí. Zastavte program příkazem
+`BREAK`.
 
 [Interaktivní test palet spritů](../examples/pga2350-sprite-palettes.bas)
 spusťte po resetu. Test přepíše palety 1–15; paletu 0 ponechá pro čitelný text.
