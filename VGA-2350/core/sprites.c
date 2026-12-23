@@ -67,6 +67,10 @@ static unsigned sprite_extent(uint32_t config, unsigned shift)
     return scale == 1u ? 8u : scale == 2u ? 32u : 16u;
 }
 
+#if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
+/* The on-demand query is not part of scanout; keep it in flash. */
+__attribute__((noinline, section(".flashdata.sprite_collision")))
+#endif
 static bool sprites_overlap(uint8_t first, uint8_t second)
 {
     if (first == second) return false;
@@ -82,7 +86,23 @@ static bool sprites_overlap(uint8_t first, uint8_t second)
     unsigned br = bx + sprite_extent(b, SPRITE_SCALE_X_SHIFT);
     unsigned bb = by + sprite_extent(b, SPRITE_SCALE_Y_SHIFT);
 
-    return ax < br && bx < ar && ay < bb && by < ab;
+    unsigned left = ax > bx ? ax : bx, right = ar < br ? ar : br;
+    unsigned top = ay > by ? ay : by, bottom = ab < bb ? ab : bb;
+    if (left >= right || top >= bottom) return false;
+
+    for (unsigned y = top; y < bottom; ++y) {
+        unsigned ra = sprite_source_coord(y - ay, (a & SPRITE_SCALE_Y_MASK) >> SPRITE_SCALE_Y_SHIFT, a & SPRITE_MIRROR_Y);
+        unsigned rb = sprite_source_coord(y - by, (b & SPRITE_SCALE_Y_MASK) >> SPRITE_SCALE_Y_SHIFT, b & SPRITE_MIRROR_Y);
+        const volatile SpriteSpan *sa = sprite_state.spans[first][!!(a & SPRITE_BANK)][ra];
+        const volatile SpriteSpan *sb = sprite_state.spans[second][!!(b & SPRITE_BANK)][rb];
+        for (unsigned x = left; x < right; ++x) {
+            unsigned ca = sprite_source_coord(x - ax, (a & SPRITE_SCALE_X_MASK) >> SPRITE_SCALE_X_SHIFT, a & SPRITE_MIRROR_X);
+            unsigned cb = sprite_source_coord(x - bx, (b & SPRITE_SCALE_X_MASK) >> SPRITE_SCALE_X_SHIFT, b & SPRITE_MIRROR_X);
+            if ((sa[ca / 8].mask >> (4 * (ca % 8))) &
+                (sb[cb / 8].mask >> (4 * (cb % 8))) & 15u) return true;
+        }
+    }
+    return false;
 }
 #endif
 

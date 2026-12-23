@@ -77,8 +77,7 @@ static void sprite_draw_transformed(uint32_t *buffer, uint16_t x, uint32_t confi
     uint32_t pixels[2] = {spans[0].pixels, spans[1].pixels};
     uint8_t *indices = (uint8_t *)buffer;
     for (unsigned int i = 0; i < width && x + i < LOGICAL_WIDTH; ++i) {
-        unsigned int source = sx == 1u ? i * 2u : sx == 2u ? i / 2u : i;
-        if (config & SPRITE_MIRROR_X) source = 15u - source;
+        unsigned int source = sprite_source_coord(i, sx, config & SPRITE_MIRROR_X);
         unsigned int shift = (source & 7u) * 4u;
         if ((mask[source / 8u] >> shift) & 15u) {
             indices[x + i] = base | ((pixels[source / 8u] >> shift) & 15u);
@@ -99,9 +98,7 @@ static inline void draw_sprite(uint32_t *buffer, unsigned int id,
     unsigned int sy = (config & SPRITE_SCALE_Y_MASK) >> SPRITE_SCALE_Y_SHIFT;
     unsigned int height = sy == 1u ? 8u : sy == 2u ? 32u : 16u;
     if (sprite_y < y || row >= height) return;
-    if (sy == 1u) row *= 2u;
-    else if (sy == 2u) row /= 2u;
-    if (config & SPRITE_MIRROR_Y) row = 15u - row;
+    row = sprite_source_coord(row, sy, config & SPRITE_MIRROR_Y);
 #else
     if (sprite_y < y || row >= SPRITE_SIZE) return;
 #endif

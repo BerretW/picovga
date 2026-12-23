@@ -48,6 +48,12 @@ bool graphics_receive_byte(uint8_t data);
 uint32_t sprites_get_config(uint8_t id);
 const volatile uint32_t *sprites_get_configs(void);
 #ifdef PICOVGA_PGA2350
+static inline unsigned sprite_source_coord(unsigned offset, unsigned scale, bool mirror)
+{
+    unsigned source = scale == 1u ? offset * 2u : scale == 2u ? offset / 2u : offset;
+    return mirror ? 15u - source : source;
+}
+
 const volatile uint8_t *sprites_get_band(uint16_t y);
 uint8_t sprites_transform_status(void);
 uint8_t sprites_collision_status(void);

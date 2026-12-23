@@ -391,6 +391,14 @@ static void test_sprite_collision(void)
     uint8_t reset_a[] = {27, 11, 0, 16, 16, 0};
     uint8_t reset_b[] = {27, 11, 1, 16, 16, 0};
     sprites_reset();
+    uint8_t mono[40] = {27, 1, 0, 10, 0, 20, 0};
+    memset(mono + 7, 255, 32);
+    mono[39] = 1;
+    send(mono, sizeof(mono));
+    uint8_t color[135] = {27, 3, 1, 26, 0, 20};
+    memset(color + 6, 0x11, 128);
+    color[134] = 1;
+    send(color, sizeof(color));
     assert(sprites_move(0, 10, 20, true) == SPR_OK);
     assert(sprites_move(1, 26, 20, true) == SPR_OK);
     assert(query_sprite_collision(0, 1) == 0);
@@ -426,6 +434,21 @@ static void test_sprite_collision(void)
     assert(sprites_move(0, 80, 80, true) == SPR_OK);
     assert(sprites_move(1, 96, 80, true) == SPR_OK);
     assert(query_sprite_collision(0, 1) == 0);
+
+    memset(mono + 7, 0, 32);
+    mono[7 + 11 * 2 + 1] = 0x40; /* (9,11), opaque even with mono color 0 */
+    send(mono, sizeof(mono));
+    send(transform_a, sizeof(transform_a));
+    memset(color + 6, 0, 128);
+    send(color, sizeof(color));
+    assert(sprites_move(1, 22, 22, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 0);
+    color[6] = 0x10;
+    send(color, sizeof(color));
+    assert(sprites_move(1, 22, 22, true) == SPR_OK);
+    assert(query_sprite_collision(0, 1) == 1);
+    assert(sprites_move(1, 24, 22, true) == SPR_OK);
+    assert(query_sprite_collision(1, 0) == 0);
     sprites_reset();
     assert(sprites_collision_status() == 0);
 }

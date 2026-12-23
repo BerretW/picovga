@@ -41,8 +41,8 @@ nejsou další režimy registru COLOR ani příkazy pro zvuk.
   funkční zvuk, vrstvy a SD; dlouhodobá spolehlivost a provoz při všech
   kombinacích zátěže ověřeny nejsou. Stabilní soubor je přesnou kopií
   testovaného sestavení a v metadatech proto stále nese `A5-dev`.
-  Vývojová verze A6 přidává transformace spritů a dosud nebyla ověřena
-  na desce.
+  Vývojová verze A6 přidává transformace spritů a dotaz na kolizi dvou
+  spritů podle neprůhledných pixelů. Dosud nebyla ověřena na desce.
   HDMI není implementováno.
 
 
@@ -1079,16 +1079,25 @@ zadejte šířku 0. Vývojovou verzi zatím nepovažujte za hardwarově ověřen
 
 ### Dotaz na kolizi spritů — vývojový firmware PGA2350
 
-Paket `$1B,$0C,ID_A,ID_B` jednorázově porovná obdélníky dvou spritů. Výsledek
+Paket `$1B,$0C,ID_A,ID_B` jednorázově porovná masky dvou spritů. Výsledek
 čtěte z banky `11`: **0** znamená bez průniku a **1** průnik. Po čtení vraťte
 banku 0. Dotaz na stejné ID vrací 0; skrytý sprite se neúčastní kolize.
 Používají se aktuální souřadnice a rozměry po transformaci (šířka a výška
-nezávisle 8, 16 nebo 32). Dotyk hran není kolize. Jde o kontrolu obdélníků,
-nikoli neprůhledných pixelů, proto průhledné části tvaru výsledek neovlivní.
+nezávisle 8, 16 nebo 32) i zrcadlení. Kolize nastane jen tam, kde se překryjí
+dva neprůhledné pixely. Dotyk hran nestačí. U vícebarevného spritu je index 0
+průhledný; u jednobarevného rozhoduje bit bitmapy, nikoli barva spritu.
 
 Výsledek popisuje pouze poslední úplný paket kolizního dotazu. Nový dotaz
 přepíše předchozí výsledek; nejde o automatické sledování kolizí ani seznam
-párů. Pro test hran, transformovaných rozměrů a skrytých spritů použijte
+párů. Na kolizi zapnutých spritů 0 a 1 se z BASICu zeptáte takto:
+
+```basic
+10 BA=49392:POKE BA,27:POKE BA,12:POKE BA,0:POKE BA,1
+20 POKE BA+14,11:R=PEEK(BA+14):POKE BA+14,0
+30 IF R=1 THEN PRINT "KOLIZE"
+```
+
+Pro test průhledného rohu, dotyku hran, změny rozměrů a skrytých spritů použijte
 [test kolizí](../examples/pga2350-sprite-collision.bas). Je určen pro A6
 firmware s API ID 166.
 
@@ -1214,8 +1223,9 @@ Zápis znaku přes terminál by kód 1 místo zobrazení ignoroval.
 
 V terminálovém režimu tvoří textová plocha jednu mřížku 40 × 25 buněk,
 každou se dvěma barvami. PGA2350 od A4 navíc poskytuje dvě samostatné
-posuvné dlaždicové mapy v šestivrstevném režimu. Detekce kolizí není
-implementována.
+posuvné dlaždicové mapy v šestivrstevném režimu. Kolize spritu s dlaždicí
+(například hráče se zdí) řeší hra podle průchodnosti polí mapy. Dotaz A6
+testuje pouze dvojici spritů.
 
 ### Měření doby vykreslení
 

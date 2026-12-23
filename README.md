@@ -79,9 +79,11 @@ nebyla přestavěna. Starší
 je stále dostupné. Nové artefakty CI jsou vývojová sestavení, nikoli náhrada
 ověřených binárek.
 
-**Vývojový PGA2350 API A6 ($A6, 166):** přidává nezávislou změnu velikosti
-a zrcadlení spritů. Verze A6 zatím nebyla ověřena na desce; původní stabilní
-A5 zůstává beze změny. Viz [transformace spritů](docs/PicoVGA-dokumentace.md#velikost-a-zrcadlení--vývojový-firmware-pga2350).
+**Vývojový PGA2350 API A6 ($A6, 166):** přidává [změnu velikosti a zrcadlení spritů](docs/PicoVGA-dokumentace.md#velikost-a-zrcadlení--vývojový-firmware-pga2350)
+a [dotaz na kolizi dvou spritů](docs/PicoVGA-dokumentace.md#dotaz-na-kolizi-spritů--vývojový-firmware-pga2350).
+Kolize nastane jen při překrytí neprůhledných pixelů obou spritů, nikoli při
+pouhém překrytí jejich obdélníků. Verze A6 zatím nebyla ověřena na desce;
+stabilní A5 zůstává beze změny.
 
 Výchozí báze registrů je `BA=49392` ($C0F0); PGA2350 používá $C0F0–$C0FF.
 Verzi lze ověřit pomocí `PRINT PEEK(BA+15)`: A5 vrací 165, A6 vrací 166.
