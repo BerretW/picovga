@@ -1,15 +1,15 @@
 # PicoVGA: dokumentace firmwaru
 
-Dokumentace odpovídá zdrojovým souborům v adresáři [VGA-2040](../VGA-2040/).
-PicoVGA je textový VGA terminál pro počítač s procesorem 65C02 a deskou
-Waveshare RP2040-Zero. Hexadecimální čísla jsou v tomto dokumentu označena
-prefixem `$`.
+Toto je programátorská příručka ke sběrnicovému firmwaru pro 65C02:
+[VGA-2040](../VGA-2040/) (Waveshare) a [VGA-2350](../VGA-2350/)
+(Olimex PICO2-XXL a Pimoroni PGA2350). Osm registrů má stejné offsety;
+zapojení desek se liší. `$` označuje hexadecimální číslo.
 
-Pro **Olimex PICO2-XXL (RP2350B)** platí stejné adresy registrů, ale jiné
-zapojení a obsluha sběrnice; viz [popis portu](../README.md#pomocí-buildbat).
-Na tomto prototypu funguje základní zápis i zpětné čtení z 65C02.
-[Test pro BASIC](../examples/vga2350-rw.bas) ověřuje registr barvy a přímé
-čtení a zápis 16 znaků i jejich atributů. Není to měření maximální rychlosti.
+Pro ovladač začněte [mapou registrů](#adresování); pro grafické příkazy
+viz [formát paketů](#sprity). Na PGA2350 používejte `pet_vga.uf2` (16 spritů)
+nebo experimentální `pga2350_sprites256.uf2` (256 ID). Samostatný
+`pga2350_av_test.uf2` sběrnici neobsluhuje: jeho 512 barev a stereo tóny
+nejsou další režimy registru COLOR ani příkazy pro zvuk.
 
 ## Stav a důležitá omezení
 
@@ -21,8 +21,11 @@ Na tomto prototypu funguje základní zápis i zpětné čtení z 65C02.
 - Zápis znaků, barvy, grafické znaky a přímý zápis do VRAM/CRAM byly
   vyzkoušeny na zařízení. Dlouhodobá spolehlivost a maximální rychlost
   přístupů nejsou ověřeny.
-- Čtení registrů je experimentální. Zejména automatický posun při opakovaném
-  čtení `$C0F3` není spolehlivě ověřen.
+- Na PGA2350 prošel [test čtení a zápisu](../examples/vga2350-rw.bas)
+  pětkrát za sebou (COLOR, VRAM, CRAM včetně přechodu přes buňku 255)
+  a prošel i [vizuální zátěžový test](../examples/stress-test.bas).
+  Nejde o ověření maximální rychlosti ani o výsledek testu 256 překryvů.
+  Na RP2040 není automatický posun při rychlém opakovaném čtení spolehlivě ověřen.
 - Firmware nastavuje RP2040 na 252 MHz, což je přetaktování nad specifikaci.
   Stabilita není zaručena.
 - Časování a bezpečné přepínání směru datové sběrnice nebyly prokázány
@@ -37,6 +40,9 @@ Na tomto prototypu funguje základní zápis i zpětné čtení z 65C02.
 
 
 ## Hardware a piny
+
+Následující tabulka pinů a popis LED platí pro **RP2040-Zero**.
+Pro PGA2350 viz [mapa pinů nosné desky](HARDWARE_PROFILES.md#pimoroni-pga2350).
 
 Signály označené `/` jsou aktivní v logické nule. Datové a řídicí signály
 na straně RP2040 musí mít odpovídající 3,3V úrovně; 5V sběrnici 65C02
@@ -102,21 +108,66 @@ ještě musí být ověřeny.
 
 ## Adresování
 
-Příklady předpokládají dekódování zařízení na `$C0F0`. Firmware používá pouze
-A0–A2, a proto se jeho osm registrů opakuje každých osm adres všude, kde
-externí dekodér aktivuje `/CS`. Skutečný rozsah zrcadlení tedy závisí na
-dekodéru počítače.
+Příklady předpokládají dekódování zařízení na `$C0F0`. Na PGA2350 vybírají
+A0–A3 jeden ze 16 registrů uvnitř `DEV_2`; A4 ani A5 nejsou součástí čísla
+registru. U ostatních profilů vybírají A0–A2 jen osm registrů. Mimo aktivní
+`/CS` zařízení neodpovídá. Hostitelský dekodér musí vybírat celé používané okno.
 
-| Adresa | Název | Zápis | Čtení |
-|---|---|---|---|
-| `$C0F0` | DATA / STATUS | Terminál nebo bajt grafického příkazu | Stav |
-| `$C0F1` | ADDR_LO | Dolní bajt adresy VRAM/CRAM | Dolní bajt adresy |
-| `$C0F2` | ADDR_HI | Horní bity adresy a výběr paměti | Horní bity adresy a výběr paměti |
-| `$C0F3` | MEM_DATA | Data vybrané paměti a posun adresy | Data vybrané paměti; plánovaný posun adresy |
-| `$C0F4` | CURSOR_X | Sloupec kurzoru 0–39 | Sloupec kurzoru |
-| `$C0F5` | CURSOR_Y | Řádek kurzoru 0–24 | Řádek kurzoru |
-| `$C0F6` | COLOR | Aktuální barva textu a pozadí | Aktuální hodnota registru |
-| `$C0F7` | CONTROL | Řízení a vymazání obrazovky | Aktuální řídicí hodnota |
+`BA` je základ vybraný dekodérem hostitele (na PGA2350 signál `DEV_2`).
+Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne offsety.
+
+| Port | Příklad | Název | Zápis (`POKE` / `STA`) | Čtení (`PEEK` / `LDA`) |
+|---|---|---|---|---|
+| `BA+0` | `$C0F0` | DATA / STATUS | Jeden znak terminálu, řídicí kód nebo bajt ESC paketu | Stav: bit 7 READY, bit 0 VBLANK; **ne** poslední zapsaný znak |
+| `BA+1` | `$C0F1` | ADDR_LO | Bity 0–7 adresy buňky | Dolní bajt aktuální adresy |
+| `BA+2` | `$C0F2` | ADDR_HI | Bity 0–1 = horní dva bity adresy; bit 7: 0 VRAM, 1 CRAM | Horní bity aktuální adresy a výběr paměti |
+| `BA+3` | `$C0F3` | MEM_DATA | Znak do VRAM (nastaví i atribut) nebo atribut do CRAM; posune adresu | Bajt vybrané buňky; následuje posun adresy |
+| `BA+4` | `$C0F4` | CURSOR_X | Sloupec 0–39; mimo rozsah beze změny | Aktuální sloupec |
+| `BA+5` | `$C0F5` | CURSOR_Y | Řádek 0–24; mimo rozsah beze změny | Aktuální řádek |
+| `BA+6` | `$C0F6` | COLOR | Bity 0–2 = barva textu, 4–6 = pozadí | Uložený bajt barvy |
+| `BA+7` | `$C0F7` | CONTROL | Bit 0 = kurzor, 1 = inverze, 2 = automatický LF po CR, 7 = vymazat | Uložené bity 0–6; bit 7 je vždy 0 |
+
+**Rozšíření PGA2350 (běžný i 256spritový sběrnicový firmware):**
+
+| Port | Příklad | Název | Zápis | Čtení |
+|---|---|---|---|---|
+| `BA+8` | `$C0F8` | SPR_ID | Vybere ID a načte jeho současné X, Y a viditelnost; zahodí nepotvrzené změny | Naposledy zadané ID |
+| `BA+9` | `$C0F9` | SPR_X_LO | Dolní bajt pracovní souřadnice X | Pracovní dolní bajt |
+| `BA+10` | `$C0FA` | SPR_X_HI | Horní bajt pracovní souřadnice X (platný 0 nebo 1) | Pracovní horní bajt |
+| `BA+11` | `$C0FB` | SPR_Y | Pracovní souřadnice Y | Pracovní Y |
+| `BA+12` | `$C0FC` | SPR_VISIBLE | 0 = skrýt, nenulová hodnota = zobrazit | Pracovní viditelnost (0/1) |
+| `BA+13` | `$C0FD` | SPR_APPLY / STATUS | Jen zápis 1 potvrdí X, Y a viditelnost najednou, bez změny bitmapy | Výsledek posledního výběru nebo potvrzení: 0 OK, 1 neplatné ID, 2 poloha mimo obraz |
+| `BA+14` | `$C0FE` | SPR_MAX_ID | Ignorován | 15 nebo 255 (nejvyšší platné ID, nikoli počet) |
+| `BA+15` | `$C0FF` | API_ID | Ignorován | `$A1` (161) |
+
+Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Ve starém
+osmiregistrovém firmwaru může jít o alias CONTROL (bit 7 = 0), nikoli
+o bezpečné místo pro zkušební zápis. Na nedekódované adrese nelze podle
+čtení otevřené sběrnice zařízení spolehlivě identifikovat.
+
+Příklad: `POKE BA+8,5` vybere sprite 5, `POKE BA+11,96` připraví nové Y
+a `POKE BA+13,1` ho přesune bez změny X a viditelnosti. Výsledek přečtete
+jako `PEEK(BA+13)`. Rozsahy X=0–319 a Y=0–239 se kontrolují při potvrzení;
+při chybě se žádný sprite nezmění. Neplatné ID zruší předchozí výběr a
+pracovní pole vynuluje. Po resetu je vybráno ID 0. Čtení horních osmi portů
+nemá vedlejší účinky; zejména `BA+11` už není alias MEM_DATA.
+Pro zkoušku použijte [test šestnácti portů](../examples/pga2350-ports.bas).
+
+**První zápis a čtení bez kurzoru** (BASIC; při jiné bázi změňte řádek 10):
+
+```basic
+10 BA=49392
+20 POKE BA+6,7
+30 POKE BA+1,0:POKE BA+2,0
+40 POKE BA+3,65
+50 POKE BA+1,0
+60 PRINT PEEK(BA+3)
+```
+
+Na VGA se do první buňky zapíše bílé `A` na černém pozadí; konzole má vypsat
+`65`. Řádek 50 vrací ukazatel na buňku 0, protože zápis ho posunul na 1.
+Ukazatel paměti není pozice kurzoru. Při plnění obou pamětí zapisujte
+**nejdřív znaky a potom atributy**, jinak zápis znaku přepíše vlastní atribut.
 
 ### `$C0F0`: zápis terminálu a stav
 
@@ -169,10 +220,11 @@ Zápis do `$C0F3`:
 - Adresy 1000–1023 lze nastavit, ale zápis se ignoruje a další adresa se
   vrátí na 0. Předem připravené čtení pro tyto adresy vrací 0.
 
-Čtení `$C0F3` je připravováno pomocí PIO a DMA. Firmware se následně pokouší
-adresu posunout, ale rychlá opakovaná čtení mohou vrátit zastaralá data nebo
-ztratit posun. Připravené hodnoty nejsou atomickým snapshotem všech registrů.
-Nespoléhejte zatím na čtení jako na ověřené rychlé rozhraní.
+Běžný firmware RP2350 vrací při čtení `$C0F3` předem připravený bajt z PIO;
+po čtení jádro obslouží požadavek na posun a připraví další buňku stejné
+paměti. Po buňce 999 následuje 0. Čtení ostatních portů adresu neposouvá.
+Sekvenční `PEEK` byly ověřeny v BASICu, nikoli při maximálním taktu ve
+smyčce assembleru. Připravené hodnoty nejsou atomickým snímkem všech registrů.
 
 Přímý zápis řídicího kódu do VRAM **neprovede** jeho funkci. Při vykreslení
 mají hodnoty `$00–$1F` a `$80–$9F` bez vlastní definice bitmapu samých nul;
@@ -207,7 +259,7 @@ hodnota = barva_textu + 16 × barva_pozadí
 | 6 | 110 | tyrkysová |
 | 7 | 111 | bílá |
 
-Nejnižší bit ovládá GP26, prostřední GP27 a nejvyšší GP28. Výsledné fyzické
+Na RP2040-Zero nejnižší bit ovládá GP26, prostřední GP27 a nejvyšší GP28. Výsledné fyzické
 barvy závisejí na kabeláži. Hodnota `67` (`$43`) znamená podle firmwaru žlutý
 text na modrém pozadí.
 
@@ -262,7 +314,12 @@ mezerami v aktuálních barvách bez inverze.
 
 ## Sprity
 
-Firmware má 16 nezávislých spritů 16 × 16, číslovaných 0–15. Podporuje původní
+Standardní firmware má 16 nezávislých spritů 16 × 16, číslovaných 0–15.
+Varianta PGA2350 `pga2350_sprites256.uf2` používá **stejné pakety**, ale
+přijímá celý bajt `ID` (0–255). Na PGA2350 po detekci API `$A1` přečtěte
+nejvyšší platné ID z `BA+14`. 256 ID není záruka, že lze při 60 Hz
+vykreslit 256 spritů na stejném řádku. [Test mřížky a překryvu](../examples/sprites256.bas)
+ověřuje tyto dva případy odděleně. Rozhraní podporuje původní
 jednobarevný formát i nativní vícebarevný formát s průhledností. Souřadnice
 jsou v rozlišení 320 × 240 a jeden pixel sprite se na VGA zobrazí jako
 2 × 2 fyzické pixely. Sprite se kreslí nad textem i nad okrajem obrazovky.
@@ -279,10 +336,27 @@ vymazání obrazovky příjem neukončí. Pro obnovení lze použít `/RESET`.
 Neznámý opcode se spolu s úvodním ESC spotřebuje a přijímač se vrátí do
 klidového stavu.
 
-Příkaz sprite s číslem mimo `0–15`, `X_HI` větším než 1, souřadnicí `X`
+Příkaz sprite s ID mimo rozsah nahrané varianty, `X_HI` větším než 1, souřadnicí `X`
 mimo `0–319` nebo `Y` mimo `0–239` se po přijetí celého paketu ignoruje bez
 chybového hlášení, a to i při požadavku na skrytí. Barva jednobarevného sprite
 používá pouze dolní tři bity zadané hodnoty.
+
+**Přehled pro ovladač:** každý řádek je jeden paket; všechny bajty včetně
+`$1B` zapisujte postupně na **stejnou adresu `BA+0`**. Nenechte výpis textu
+ani obsluhu přerušení vložit znak doprostřed paketu. `EN=0` skrývá, jiná
+hodnota zobrazuje. Vymazání textové obrazovky sprity neskryje.
+
+| Funkce | Bajty v pořadí zápisu | Celkem |
+|---|---|---:|
+| Nahrát jednobarevný sprite | `$1B,$01,ID,X_LO,X_HI,Y,COLOR,bitmapa[32],EN` | 40 |
+| Přesunout / skrýt beze změny bitmapy | `$1B,$02,ID,X_LO,X_HI,Y,EN` | 7 |
+| Nahrát vícebarevný sprite | `$1B,$03,ID,X_LO,X_HI,Y,bitmapa[128],EN` | 135 |
+| Nahradit znak 8 × 8 | `$1B,$04,kód,bitmapa[8]` | 11 |
+| Obnovit původní znak | `$1B,$05,kód` | 3 |
+
+Například `$1B,$02,$FF,$2C,$01,$60,$01` přesune již nahraný sprite 255
+na `(300,96)` a zobrazí jej. Tento příklad vyžaduje variantu s 256 ID.
+Pro skrytí pošlete tentýž paket s posledním bajtem `$00`.
 
 Nahrání bitmapy a zobrazení sprite:
 
@@ -290,7 +364,7 @@ Nahrání bitmapy a zobrazení sprite:
 | -------: | ---------------------------- | --------------------------------------------------- |
 |        1 | `$1B`                      | Začátek příkazu                                 |
 |        2 | `1`                        | Nahrát bitmapu a atributy                          |
-|        3 | `0–15`                    | Číslo sprite                                      |
+|        3 | `ID`                      | Číslo sprite podle varianty firmwaru |
 |     4–5 | `X_LO`, `X_HI`           | X souřadnice `X_LO + 256 × X_HI`, rozsah 0–319 |
 |        6 | `Y`                        | Y souřadnice, rozsah 0–239                        |
 |        7 | `0–7`                     | Barva                                               |
@@ -308,7 +382,7 @@ Vícebarevná bitmapa se nahrává příkazem `$1B,3`:
 |---:|---|---|
 | 1 | `$1B` | Začátek příkazu |
 | 2 | `3` | Nahrát vícebarevnou bitmapu |
-| 3 | `0–15` | Číslo sprite |
+| 3 | `ID` | Číslo sprite podle varianty firmwaru |
 | 4–5 | `X_LO`, `X_HI` | X souřadnice `X_LO + 256 × X_HI` |
 | 6 | `Y` | Y souřadnice |
 | 7–134 | 128 bajtů | 4 bity na pixel, po řádcích |
@@ -326,7 +400,7 @@ Příkaz pro přesun nebo skrytí již nahraného sprite zachová bitmapu i jej�
 | -------: | ---------------------------- | ---------------------------------------------- |
 |        1 | `$1B`                      | Začátek příkazu                            |
 |        2 | `2`                        | Změnit pozici / viditelnost                   |
-|        3 | `0–15`                    | Číslo sprite                                 |
+|        3 | `ID`                      | Číslo sprite podle varianty firmwaru |
 |     4–5 | `X_LO`, `X_HI`           | X souřadnice ve stejném formátu jako výše |
 |        6 | `Y`                        | Y souřadnice                                  |
 |        7 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite                       |

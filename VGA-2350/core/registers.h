@@ -14,7 +14,11 @@ typedef enum {
     REG_CURSOR_X,
     REG_CURSOR_Y,
     REG_COLOR,
-    REG_CONTROL
+    REG_CONTROL,
+#ifdef PICOVGA_PGA2350
+    REG_SPR_ID = 8, REG_SPR_X_LO, REG_SPR_X_HI, REG_SPR_Y,
+    REG_SPR_VISIBLE, REG_SPR_APPLY_STATUS, REG_SPR_MAX_ID, REG_API_ID
+#endif
 } RegisterId;
 
 typedef struct {
@@ -27,7 +31,7 @@ typedef struct {
     volatile uint32_t frame_count;
 } RegisterState;
 
-/** Initialize register state and the 32-byte-aligned DMA read table. */
+/** Initialize register state and the size-aligned DMA read table. */
 void registers_init(void);
 void registers_write(uint8_t register_id, uint8_t data);
 void registers_reset(void);

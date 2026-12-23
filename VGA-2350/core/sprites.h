@@ -30,9 +30,16 @@ typedef struct {
 
 /** Reset all sprite configuration and receiver state. */
 void sprites_reset(void);
+typedef enum {
+    SPR_OK = 0, SPR_INVALID_ID = 1, SPR_INVALID_POSITION = 2
+} SpriteStatus;
+SpriteStatus sprites_move(uint8_t id, uint16_t x, uint8_t y, bool visible);
 bool graphics_receive_byte(uint8_t data);
 uint32_t sprites_get_config(uint8_t id);
 const volatile uint32_t *sprites_get_configs(void);
+#ifdef PICOVGA_256_SPRITES
+const volatile uint8_t *sprites_get_band(uint16_t y);
+#endif
 const volatile SpriteSpan *sprites_get_row(uint8_t id, uint8_t bank,
                                            uint8_t row);
 

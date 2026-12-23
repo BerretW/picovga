@@ -11,13 +11,8 @@
 #include "bus_65c02.pio.h"
 #include "bus_sample.h"
 
-_Static_assert(PIN_MEM_R - BUS_SAMPLE_BASE == BUS_RAW_MEM_R_BIT &&
-               PIN_CS - BUS_SAMPLE_BASE == BUS_RAW_CS_BIT &&
-               PIN_RESET - BUS_SAMPLE_BASE == BUS_RAW_RESET_BIT &&
-               PIN_PHI2 - BUS_SAMPLE_BASE == BUS_RAW_PHI2_BIT &&
-               PIN_D0 - BUS_SAMPLE_BASE == BUS_RAW_DATA_SHIFT &&
-               PIN_A0 - BUS_SAMPLE_BASE == BUS_RAW_ADDRESS_SHIFT,
-               "Bus capture layout does not match the decoder");
+_Static_assert(PIN_CS == PIN_MEM_R + 1 && PIN_D7 == PIN_D0 + 7 &&
+               PIN_A5 == PIN_A0 + 5, "Unexpected PIO bus layout");
 
 static uint write_offset;
 #if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
@@ -78,9 +73,9 @@ static void diagnostic_poll(void)
         uintptr_t address = dma_hw->ch[dma_read_data].read_addr;
         video_memory_set_character(DIAGNOSTIC_ROW + 12u, '1');
         video_memory_set_character(DIAGNOSTIC_ROW + 16u,
-                                   hex[(address >> 2) & 7u]);
+                                   hex[(address >> 2) & (REGISTER_COUNT - 1u)]);
         video_memory_set_character(DIAGNOSTIC_ROW + 20u,
-                                   (address & ~(uintptr_t)31u) ==
+                                   (address & ~(uintptr_t)(sizeof(uint32_t) * REGISTER_COUNT - 1u)) ==
                                    (uintptr_t)read_regs ? '1' : '0');
     }
     if ((dma_hw->ch[dma_read_data].ctrl_trig |
@@ -108,6 +103,9 @@ static void diagnostic_observe_sample(uint32_t raw)
 }
 #endif
 
+_Static_assert(sizeof(bus_read16_program_instructions) / sizeof(uint16_t) +
+               sizeof(bus_write_program_instructions) / sizeof(uint16_t) <= PIO_INSTRUCTION_COUNT,
+               "16-port bus programs exceed instruction memory");
 _Static_assert(
     sizeof(bus_read_program_instructions) / sizeof(uint16_t) +
     sizeof(bus_write_program_instructions) / sizeof(uint16_t) <=
@@ -126,12 +124,17 @@ _Static_assert(
 
 static void init_read(void)
 {
+    uint entry = 0;
 #ifdef PICOVGA_READ_DIAGNOSTIC
     uint offset = pio_add_program(PIO_BUS_READ_BLOCK, &bus_read_diagnostic_program);
     pio_sm_config config = bus_read_diagnostic_program_get_default_config(offset);
 #elif defined(PICOVGA_DMA_DIAGNOSTIC)
     uint offset = pio_add_program(PIO_BUS_READ_BLOCK, &bus_read_dma_diagnostic_program);
     pio_sm_config config = bus_read_dma_diagnostic_program_get_default_config(offset);
+#elif defined(PICOVGA_PGA2350)
+    uint offset = pio_add_program(PIO_BUS_READ_BLOCK, &bus_read16_program);
+    pio_sm_config config = bus_read16_program_get_default_config(offset);
+    entry = bus_read16_wrap_target;
 #else
     uint offset = pio_add_program(PIO_BUS_READ_BLOCK, &bus_read_program);
     pio_sm_config config = bus_read_program_get_default_config(offset);
@@ -139,7 +142,7 @@ static void init_read(void)
 #ifdef PICOVGA_DMA_DIAGNOSTIC
     sm_config_set_in_pins(&config, PIN_A0);
 #else
-    sm_config_set_in_pins(&config, BUS_SAMPLE_BASE);
+    sm_config_set_in_pins(&config, PIN_MEM_R);
 #endif
 #if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
     sm_config_set_in_shift(&config, false, true, 32);
@@ -154,7 +157,7 @@ static void init_read(void)
     sm_config_set_mov_status(&config, STATUS_TX_LESSTHAN, 1);
     if (pio_sm_set_consecutive_pindirs(PIO_BUS_READ_BLOCK, SM_BUS_READ,
                                         PIN_D0, 8, false) != PICO_OK ||
-        pio_sm_init(PIO_BUS_READ_BLOCK, SM_BUS_READ, offset, &config) != PICO_OK) {
+        pio_sm_init(PIO_BUS_READ_BLOCK, SM_BUS_READ, offset + entry, &config) != PICO_OK) {
         panic("Failed to initialize bus read PIO");
     }
 
@@ -163,7 +166,7 @@ static void init_read(void)
 #elif defined(PICOVGA_DMA_DIAGNOSTIC)
     volatile uint32_t *read_regs = registers_read_table();
     pio_sm_put_blocking(PIO_BUS_READ_BLOCK, SM_BUS_READ,
-                        (uint32_t)(uintptr_t)read_regs >> 5);
+                        (uint32_t)(uintptr_t)read_regs >> (BUS_ADDRESS_BITS + 2));
 #else
     registers_enable_pio_read_cache();
 #endif

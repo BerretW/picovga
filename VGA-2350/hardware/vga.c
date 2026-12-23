@@ -11,6 +11,18 @@
 #include "hardware/pio.h"
 
 #include "vga.pio.h"
+#include <string.h>
+
+#ifdef PICOVGA_256_SPRITES
+enum { lines_per_dma = 2 };
+#else
+enum { lines_per_dma = 1 };
+#endif
+
+_Static_assert(PIN_VGA_GREEN == PIN_VGA_RED + 3 &&
+               PIN_VGA_BLUE == PIN_VGA_GREEN + 3 &&
+               PIN_VGA_LAST_COLOR == PIN_VGA_BLUE + 2,
+               "VGA requires three contiguous GPIOs per color");
 
 _Static_assert(VGA_PIXELS_PER_WORD == 3u && LOGICAL_WIDTH % 3u == 2u,
                "RGB PIO padding requires two pixels in the final word");
@@ -18,22 +30,42 @@ _Static_assert(VGA_PIXELS_PER_WORD == 3u && LOGICAL_WIDTH % 3u == 2u,
 #ifdef PICOVGA_RENDER_PROFILE_PIN
 _Static_assert(PICOVGA_RENDER_PROFILE_PIN >= 0 &&
                PICOVGA_RENDER_PROFILE_PIN <= 47 &&
-               (PICOVGA_RENDER_PROFILE_PIN <= 7 ||
-                PICOVGA_RENDER_PROFILE_PIN >= 43),
+               PROFILE_PIN_AVAILABLE(PICOVGA_RENDER_PROFILE_PIN),
                "Profiling GPIO is outside the valid range or already used");
 #endif
 
-static uint32_t rendered_line[LINE_BUFFER_WORDS];
-static uint32_t line_buffers[LINE_BUFFER_COUNT][VGA_LINE_WORDS];
+#ifdef PICOVGA_AV_TEST
+static uint32_t palette[VGA_PALETTE_ROWS + 1][VGA_LINE_WORDS];
 
-static void render_line(uint16_t line, uint32_t *buffer)
+static uint32_t *prepare_line(uint16_t line, uint8_t index)
+{
+    (void)index;
+    return palette[line < VGA_HEIGHT ? line / (VGA_HEIGHT / VGA_PALETTE_ROWS) : VGA_PALETTE_ROWS];
+}
+#else
+static uint32_t rendered_line[LINE_BUFFER_WORDS];
+static uint32_t line_buffers[LINE_BUFFER_COUNT][lines_per_dma * VGA_LINE_WORDS];
+
+static uint32_t *prepare_line(uint16_t line, uint8_t index)
 {
     renderer_render_scanline(line, rendered_line);
-    vga_expand_scanline(rendered_line, buffer);
+    vga_expand_scanline(rendered_line, line_buffers[index]);
+#ifdef PICOVGA_256_SPRITES
+    // Text and sprites are both vertically doubled; DMA sends the second copy.
+    memcpy(line_buffers[index] + VGA_LINE_WORDS, line_buffers[index],
+           VGA_LINE_WORDS * sizeof(uint32_t));
+#endif
+    return line_buffers[index];
 }
+#endif
 
 void vga_core1_main(void)
 {
+#ifdef PICOVGA_AV_TEST
+    for (uint row = 0; row < VGA_PALETTE_ROWS; ++row) {
+        vga_palette_row(row, palette[row]);
+    }
+#endif
 #ifdef PICOVGA_RENDER_PROFILE_PIN
     gpio_init(PICOVGA_RENDER_PROFILE_PIN);
     gpio_put(PICOVGA_RENDER_PROFILE_PIN, false);
@@ -105,9 +137,8 @@ void vga_core1_main(void)
                             pio_get_dreq(hsync_pio, SM_VGA_RGB, true));
     dma_channel_configure(dma_channel, &dma_config,
                           &hsync_pio->txf[SM_VGA_RGB],
-                          line_buffers[0], VGA_LINE_WORDS, false);
+                          prepare_line(0, 0), lines_per_dma * VGA_LINE_WORDS, false);
 
-    render_line(0, line_buffers[0]);
     dma_channel_start(dma_channel);
     pio_sm_set_pins_with_mask64(hsync_pio, SM_VGA_HSYNC,
                                 1ull << PIN_VGA_HSYNC,
@@ -117,27 +148,37 @@ void vga_core1_main(void)
                                (1u << SM_VGA_HSYNC) |
                                (1u << SM_VGA_RGB));
 
-    uint16_t next_line = 1;
+    uint16_t next_line = lines_per_dma;
     uint8_t buffer_index = 1;
 
     while (true) {
+#ifndef PICOVGA_AV_TEST
         registers_set_frame_status(next_line);
+#endif
 #ifdef PICOVGA_RENDER_PROFILE_PIN
         gpio_put(PICOVGA_RENDER_PROFILE_PIN, true);
 #endif
-        render_line(next_line, line_buffers[buffer_index]);
+        uint32_t *next_buffer = prepare_line(next_line, buffer_index);
 #ifdef PICOVGA_RENDER_PROFILE_PIN
         gpio_put(PICOVGA_RENDER_PROFILE_PIN, false);
 #endif
         dma_channel_wait_for_finish_blocking(dma_channel);
+#ifdef PICOVGA_256_SPRITES
+        // 525 is odd: the last blank line must not spill into the next frame.
+        uint count = next_line == VGA_TOTAL_LINES - 1 ? 1 : lines_per_dma;
+        dma_channel_set_trans_count(dma_channel, count * VGA_LINE_WORDS, false);
+#endif
         dma_channel_set_read_addr(dma_channel,
-                                   line_buffers[buffer_index], true);
+                                   next_buffer, true);
 
         buffer_index ^= 1;
-        if (++next_line >= VGA_TOTAL_LINES) {
+        next_line += lines_per_dma;
+        if (next_line >= VGA_TOTAL_LINES) {
             next_line = 0;
+#ifndef PICOVGA_AV_TEST
             registers_increment_frame_count();
             status_led_update(registers_get_frame_count());
+#endif
         }
     }
 }

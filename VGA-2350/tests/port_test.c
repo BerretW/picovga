@@ -40,7 +40,7 @@ static void test_bus(void)
             uint8_t data = 0;
             uint8_t reg = 0;
             assert(bus_decode_write(sample, &data, &reg));
-            assert(data == value && reg == (address & 7u));
+            assert(data == value && reg == address % REGISTER_COUNT);
             assert(!bus_decode_write(sample | (1u << BUS_RAW_CS_BIT), &data, &reg));
             assert(!bus_decode_write(sample & ~(1u << BUS_RAW_MEM_R_BIT), &data, &reg));
 #ifdef PICOVGA_IGNORE_BUS_RESET
@@ -53,8 +53,30 @@ static void test_bus(void)
     }
 }
 
+static void test_palette(void)
+{
+    uint32_t words[VGA_LINE_WORDS];
+    unsigned int counts[512] = {0};
+    const unsigned int levels[8] = {0, 4, 2, 6, 1, 5, 3, 7};
+    for (unsigned int row = 0; row < VGA_PALETTE_ROWS; ++row) {
+        vga_palette_row(row, words);
+        for (unsigned int x = 0; x < LOGICAL_WIDTH; ++x) {
+            unsigned int bits = (words[x / 3] >> (9 * (x % 3))) & 511u;
+            if (row < 4) {
+                const unsigned int channels[] = {1, 8, 64, 73};
+                assert(bits == levels[x / 40] * channels[row]);
+            } else {
+                counts[bits]++;
+            }
+        }
+        assert((words[VGA_LINE_WORDS - 1] >> 18) == 0);
+    }
+    for (unsigned int i = 0; i < 512; ++i) assert(counts[i] == 10);
+}
+
 int main(void)
 {
+    test_palette();
     test_pixels();
     test_bus();
     return 0;

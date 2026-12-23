@@ -4,12 +4,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define BUS_RAW_MEM_R_BIT 0u
-#define BUS_RAW_CS_BIT 1u
-#define BUS_RAW_RESET_BIT 2u
-#define BUS_RAW_PHI2_BIT 3u
-#define BUS_RAW_DATA_SHIFT 4u
-#define BUS_RAW_ADDRESS_SHIFT 14u
+#include "../config/board_config.h"
+
+#define BUS_RAW_MEM_R_BIT (PIN_MEM_R - BUS_SAMPLE_BASE)
+#define BUS_RAW_CS_BIT (PIN_CS - BUS_SAMPLE_BASE)
+#define BUS_RAW_RESET_BIT (PIN_RESET - BUS_SAMPLE_BASE)
+#define BUS_RAW_PHI2_BIT (PIN_PHI2 - BUS_SAMPLE_BASE)
+#define BUS_RAW_DATA_SHIFT (PIN_D0 - BUS_SAMPLE_BASE)
+#define BUS_RAW_ADDRESS_SHIFT (PIN_A0 - BUS_SAMPLE_BASE)
 
 static inline bool bus_decode_write(uint32_t raw, uint8_t *data,
                                     uint8_t *register_id)
@@ -23,7 +25,7 @@ static inline bool bus_decode_write(uint32_t raw, uint8_t *data,
         return false;
     }
     *data = (raw >> BUS_RAW_DATA_SHIFT) & 0xFFu;
-    *register_id = (raw >> BUS_RAW_ADDRESS_SHIFT) & 0x07u;
+    *register_id = (raw >> BUS_RAW_ADDRESS_SHIFT) & ((1u << BUS_ADDRESS_BITS) - 1u);
     return true;
 }
 

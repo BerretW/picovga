@@ -1,5 +1,5 @@
 .program vga_hsync
-; set_base = GP41 (HSYNC), PIO GPIO base = 16, pixel clock ~25.2 MHz
+; set_base = HSYNC, pixel clock ~25.2 MHz
 ; 656 high + 96 low + 48 high = 800 taktu / radek
 .wrap_target
     set pins, 1
@@ -21,44 +21,44 @@ active_loop:
 
 
 .program vga_vsync
-; PIO2: set_base = GP42, WAIT pouziva absolutni cislo GPIO41.
+; PIO2: set_base = VSYNC, WAIT samples HSYNC.
 ; Pred startem ocekava v TX FIFO cislo 479 (480 aktivnich radku)
     pull block
     mov isr, osr
-    wait 1 gpio 41
+    wait 1 gpio PIN_VGA_HSYNC
 .wrap_target
     mov y, isr              ; Y = 479 (480 aktivnich radku)
     set pins, 1
 active_lines:
-    wait 0 gpio 41
-    wait 1 gpio 41
+    wait 0 gpio PIN_VGA_HSYNC
+    wait 1 gpio PIN_VGA_HSYNC
     jmp y-- active_lines
 
     set y, 9                ; Front porch: 10 radku
 fp_loop:
-    wait 0 gpio 41
-    wait 1 gpio 41
+    wait 0 gpio PIN_VGA_HSYNC
+    wait 1 gpio PIN_VGA_HSYNC
     jmp y-- fp_loop
 
     set pins, 0             ; VSYNC pulz: 2 radky
-    wait 0 gpio 41
-    wait 1 gpio 41
-    wait 0 gpio 41
-    wait 1 gpio 41
+    wait 0 gpio PIN_VGA_HSYNC
+    wait 1 gpio PIN_VGA_HSYNC
+    wait 0 gpio PIN_VGA_HSYNC
+    wait 1 gpio PIN_VGA_HSYNC
 
     set pins, 1             ; Back porch: 33 radku
     set y, 31
 bp_loop:
-    wait 0 gpio 41
-    wait 1 gpio 41
+    wait 0 gpio PIN_VGA_HSYNC
+    wait 1 gpio PIN_VGA_HSYNC
     jmp y-- bp_loop
-    wait 0 gpio 41
-    wait 1 gpio 41
+    wait 0 gpio PIN_VGA_HSYNC
+    wait 1 gpio PIN_VGA_HSYNC
 .wrap
 
 
 .program vga_rgb
-; GP32..40 = RRR GGG BBB, 3 devitibitove pixely v kazdem 27bitovem slovu.
+; RRR GGG BBB, 3 devitibitove pixely v kazdem 27bitovem slovu.
 ; 1 pixel = 2 takty -> ~12.6 MHz (320 px na 640px VGA)
 ; Pred startem ocekava v TX FIFO cislo 319 (320 pixelu)
     pull block

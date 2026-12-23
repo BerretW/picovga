@@ -1,13 +1,12 @@
 .program bus_write
-; GP12 = MEM_R (0 read, 1 write), GP13 = /CS, GP14 = /RESET,
-; GP15 = PHI2, GP16..23 = D0..D7, GP26..31 = A0..A5.
+; IN base = lowest captured GPIO. /MEM_R is low during reads.
 .wrap_target
 wait_cycle:
-    wait 0 gpio 15
-    wait 1 gpio 15
+    wait 0 gpio PIN_PHI2
+    wait 1 gpio PIN_PHI2
     nop [9]                 ; 10 taktu pri 252 MHz, priblizne 40 ns
     jmp pin, wait_cycle
-    in pins, 20
+    in pins, BUS_SAMPLE_BITS
 .wrap
 
 .program bus_read_diagnostic
@@ -15,8 +14,8 @@ wait_cycle:
 .wrap_target
 diagnostic_cycle:
     mov isr, null
-    wait 0 gpio 15
-    wait 1 gpio 15
+    wait 0 gpio PIN_PHI2
+    wait 1 gpio PIN_PHI2
     nop [4]                 ; sample controls about 20 ns after PHI2
     in pins, 2
     mov y, isr
@@ -31,25 +30,25 @@ diagnostic_selected:
 diagnostic_enable:
     out pindirs, 8
     irq 1
-    wait 0 gpio 15
+    wait 0 gpio PIN_PHI2
     out pindirs, 8
 .wrap
 
 .program bus_read
 .fifo txget
-; IN base GP12: MEM_R, /CS, /RESET, PHI2, D0..D7, GP24..25, A0..A2.
+; IN base = /MEM_R, followed by /CS.
 ; RX FIFO registers contain two packed 0xFFdd values per word.
 .wrap_target
 read_cycle:
-    wait 1 gpio 12
+    wait 1 gpio PIN_MEM_R
 read_sample:
-    wait 0 gpio 12
+    wait 0 gpio PIN_MEM_R
     mov osr, pins
     out y, 2
     jmp !y, read_selected
     jmp read_sample         ; /CS may settle after /MEM_R falls
 read_selected:
-    out null, 12
+    out null, ((PIN_A0 - PIN_MEM_R - 2) & 31)
     out x, 1
     out y, 2
     mov osr, rxfifo[y]
@@ -59,7 +58,7 @@ read_output:
     out pins, 8
     jmp pin, read_cycle
     out pindirs, 8
-    wait 1 gpio 12
+    wait 1 gpio PIN_MEM_R
     mov osr, null
     out pindirs, 8
     jmp !x, read_cycle
@@ -72,17 +71,56 @@ read_vram:
     irq 0
 .wrap
 
+.program bus_read16
+.fifo txget
+.origin 0
+; A0:A1 select an absolute entry 0..3. Bytes in each cache word are
+; reversed so these fall-through shifts select registers 0,1,2,3.
+    out null, 8
+    out null, 8
+    out null, 8
+read_output:
+    out pins, 8
+    mov osr, ~null
+    jmp pin, read_cycle
+    out pindirs, 8
+    wait 1 gpio PIN_MEM_R
+    mov osr, null
+    out pindirs, 8
+    jmp !y, first_group
+    jmp read_cycle
+first_group:
+    set y, 3
+    jmp x!=y, read_cycle
+    irq 0
+.wrap_target
+read_cycle:
+    wait 1 gpio PIN_MEM_R
+read_sample:
+    wait 0 gpio PIN_MEM_R
+    mov osr, pins
+    out y, 2
+    jmp !y, selected
+    jmp read_sample
+selected:
+    out null, ((PIN_A0 - PIN_MEM_R - 2) & 31)
+    out x, 2
+    out y, 2
+    mov osr, rxfifo[y]
+    mov pc, x
+.wrap
+
 .program bus_read_dma_diagnostic
 .wrap_target
 dma_diagnostic_cycle:
     mov isr, null
-    wait 1 gpio 12
-    wait 0 gpio 12
-    in x, 27
+    wait 1 gpio PIN_MEM_R
+    wait 0 gpio PIN_MEM_R
+    in x, BUS_DMA_PREFIX_BITS
     mov osr, pins
-    out y, 3
-    in y, 3
-    out null, 15
+    out y, BUS_ADDRESS_BITS
+    in y, BUS_ADDRESS_BITS
+    out null, ((PIN_MEM_R - PIN_A0 - BUS_ADDRESS_BITS) & 31)
     out y, 2
     jmp !y, dma_diagnostic_selected
     jmp dma_diagnostic_cycle
@@ -102,6 +140,6 @@ dma_diagnostic_ready:
     jmp pin, dma_diagnostic_cycle
     out pindirs, 8
     irq 0
-    wait 1 gpio 12
+    wait 1 gpio PIN_MEM_R
     out pindirs, 8
 .wrap

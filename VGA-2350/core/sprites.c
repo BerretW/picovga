@@ -6,6 +6,34 @@
 
 static SpriteState sprite_state;
 
+#ifdef PICOVGA_256_SPRITES
+// One byte per eight consecutive IDs. Core 0 owns all writes.
+static volatile uint8_t bands[(LOGICAL_HEIGHT + SPRITE_SIZE - 1) / SPRITE_SIZE][SPRITE_COUNT / 8];
+
+const volatile uint8_t *sprites_get_band(uint16_t y)
+{
+    return bands[y / SPRITE_SIZE];
+}
+
+static void mark_bands(uint8_t id, uint32_t config, bool present)
+{
+    if (!(config & SPRITE_ENABLED)) return;
+    unsigned int y = (config >> SPRITE_Y_SHIFT) & 255u;
+    unsigned int last = y + SPRITE_SIZE - 1u;
+    if (last >= LOGICAL_HEIGHT) last = LOGICAL_HEIGHT - 1u;
+    uint8_t bit = 1u << (id & 7u);
+    for (unsigned int i = y / SPRITE_SIZE; i <= last / SPRITE_SIZE; ++i) {
+        if (present) bands[i][id / 8] |= bit;
+        else bands[i][id / 8] &= (uint8_t)~bit;
+    }
+}
+#endif
+
+static bool valid_sprite_id(unsigned int id)
+{
+    return id < SPRITE_COUNT;
+}
+
 static const uint32_t nibble_mask[16] = {
     0x000u, 0x200u, 0x040u, 0x240u,
     0x008u, 0x208u, 0x048u, 0x248u,
@@ -38,7 +66,7 @@ static const uint16_t color_pairs[256] = {
 static void sprite_receive_bitmap_byte(uint8_t offset, uint8_t data)
 {
     uint8_t id = sprite_state.receiver_data[0];
-    if (id >= SPRITE_COUNT) return;
+    if (!valid_sprite_id(id)) return;
 
     uint8_t bank = sprite_state.receiver_bank;
     if (sprite_state.receiver_opcode == 0x01u &&
@@ -70,6 +98,28 @@ static void sprite_receive_bitmap_byte(uint8_t offset, uint8_t data)
     }
 }
 
+static void sprite_publish(uint8_t id, uint32_t config)
+{
+#ifdef PICOVGA_256_SPRITES
+    mark_bands(id, sprite_state.config[id], false);
+#endif
+    sprite_state.config[id] = config;
+#ifdef PICOVGA_256_SPRITES
+    mark_bands(id, config, true);
+#endif
+}
+
+SpriteStatus sprites_move(uint8_t id, uint16_t x, uint8_t y, bool visible)
+{
+    if (!valid_sprite_id(id)) return SPR_INVALID_ID;
+    if (x >= LOGICAL_WIDTH || y >= LOGICAL_HEIGHT) return SPR_INVALID_POSITION;
+    uint32_t config = sprite_state.config[id] &
+        (SPRITE_BANK | SPRITE_MULTICOLOR | (7u << SPRITE_COLOR_SHIFT));
+    sprite_publish(id, config | x | ((uint32_t)y << SPRITE_Y_SHIFT) |
+                       (visible ? SPRITE_ENABLED : 0u));
+    return SPR_OK;
+}
+
 static void sprite_apply_packet(void)
 {
     uint32_t config;
@@ -84,43 +134,32 @@ static void sprite_apply_packet(void)
         return;
     }
     uint8_t high_x = sprite_state.receiver_data[2];
-    uint8_t bank;
-    if (id >= SPRITE_COUNT || high_x > 1u) return;
+    if (!valid_sprite_id(id) || high_x > 1u) return;
     x = (uint16_t)sprite_state.receiver_data[1] |
         ((uint16_t)high_x << 8);
     if (x >= LOGICAL_WIDTH ||
         sprite_state.receiver_data[3] >= LOGICAL_HEIGHT) return;
 
-    if (sprite_state.receiver_opcode == 0x01u ||
-        sprite_state.receiver_opcode == 0x03u) {
-        bank = sprite_state.receiver_bank;
-        config = (uint32_t)x |
-                 ((uint32_t)sprite_state.receiver_data[3] << SPRITE_Y_SHIFT) |
-                 (bank ? SPRITE_BANK : 0u);
-        if (sprite_state.receiver_opcode == 0x01u) {
-            config |= (uint32_t)(sprite_state.receiver_data[4] & 0x07u) <<
-                      SPRITE_COLOR_SHIFT;
-            if (sprite_state.receiver_data[5u + SPRITE_MONO_BYTES] != 0u) {
-                config |= SPRITE_ENABLED;
-            }
-        } else {
-            config |= SPRITE_MULTICOLOR;
-            if (sprite_state.receiver_data[4u + SPRITE_COLOR_BYTES] != 0u) {
-                config |= SPRITE_ENABLED;
-            }
-        }
-        sprite_state.config[id] = config;
-    } else {
-        config = sprite_state.config[id];
-        config &= SPRITE_BANK | SPRITE_MULTICOLOR |
-                  (0x07u << SPRITE_COLOR_SHIFT);
-        config |= (uint32_t)x |
-                  ((uint32_t)sprite_state.receiver_data[3] << SPRITE_Y_SHIFT);
-        if (sprite_state.receiver_data[4] != 0u) {
+    if (sprite_state.receiver_opcode == 0x02u) {
+        sprites_move(id, x, sprite_state.receiver_data[3], sprite_state.receiver_data[4] != 0);
+        return;
+    }
+    config = (uint32_t)x |
+             ((uint32_t)sprite_state.receiver_data[3] << SPRITE_Y_SHIFT) |
+             (sprite_state.receiver_bank ? SPRITE_BANK : 0u);
+    if (sprite_state.receiver_opcode == 0x01u) {
+        config |= (uint32_t)(sprite_state.receiver_data[4] & 0x07u) <<
+                  SPRITE_COLOR_SHIFT;
+        if (sprite_state.receiver_data[5u + SPRITE_MONO_BYTES] != 0u) {
             config |= SPRITE_ENABLED;
         }
-        sprite_state.config[id] = config;
+    } else {
+        config |= SPRITE_MULTICOLOR;
+        if (sprite_state.receiver_data[4u + SPRITE_COLOR_BYTES] != 0u) {
+            config |= SPRITE_ENABLED;
+        }
     }
+    sprite_publish(id, config);
 }
 
 bool graphics_receive_byte(uint8_t data)
@@ -153,7 +192,7 @@ bool graphics_receive_byte(uint8_t data)
             return true;
         case SPRITE_RX_PAYLOAD:
             sprite_state.receiver_data[sprite_state.receiver_offset] = data;
-            if (sprite_state.receiver_offset == 0u && data < SPRITE_COUNT) {
+            if (sprite_state.receiver_offset == 0u && valid_sprite_id(data)) {
                 sprite_state.receiver_bank =
                     (sprite_state.config[data] & SPRITE_BANK) == 0u;
             } else {
@@ -173,14 +212,17 @@ bool graphics_receive_byte(uint8_t data)
 void sprites_reset(void)
 {
     sprite_state.receiver_state = SPRITE_RX_IDLE;
-    for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
+    for (unsigned int id = 0; id < SPRITE_COUNT; id++) {
+#ifdef PICOVGA_256_SPRITES
+        mark_bands(id, sprite_state.config[id], false);
+#endif
         sprite_state.config[id] = 0u;
     }
 }
 
 uint32_t sprites_get_config(uint8_t id)
 {
-    return id < SPRITE_COUNT ? sprite_state.config[id] : 0u;
+    return valid_sprite_id(id) ? sprite_state.config[id] : 0u;
 }
 
 const volatile uint32_t *sprites_get_configs(void)

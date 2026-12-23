@@ -18,8 +18,8 @@ project(pet_vga_2350 C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
-if(NOT PICO_BOARD STREQUAL "olimex_rp2350_xxl")
-    message(FATAL_ERROR "VGA-2350 requires PICO_BOARD=olimex_rp2350_xxl")
+if(NOT PICO_BOARD STREQUAL "olimex_rp2350_xxl" AND NOT PICO_BOARD STREQUAL "pimoroni_pga2350")
+    message(FATAL_ERROR "VGA-2350 requires olimex_rp2350_xxl or pimoroni_pga2350")
 endif()
 
 set(PICOVGA_RENDER_PROFILE_PIN "" CACHE STRING
@@ -45,6 +45,15 @@ add_executable(pet_vga
     graphics/vga_pixels.c
 )
 
+option(PICOVGA_256_SPRITES "Build experimental 256-sprite PGA2350 firmware" OFF)
+if(PICOVGA_256_SPRITES)
+    if(NOT PICO_BOARD STREQUAL "pimoroni_pga2350")
+        message(FATAL_ERROR "The 256-sprite experiment requires pimoroni_pga2350")
+    endif()
+    target_compile_definitions(pet_vga PRIVATE PICOVGA_256_SPRITES)
+    set_target_properties(pet_vga PROPERTIES OUTPUT_NAME pga2350_sprites256)
+endif()
+
 target_include_directories(pet_vga PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
 )
@@ -67,8 +76,26 @@ if(NOT PICOVGA_RENDER_PROFILE_PIN STREQUAL "")
         PICOVGA_RENDER_PROFILE_PIN=${PICOVGA_RENDER_PROFILE_PIN})
 endif()
 
-pico_generate_pio_header(pet_vga ${CMAKE_CURRENT_LIST_DIR}/vga.pio)
-pico_generate_pio_header(pet_vga ${CMAKE_CURRENT_LIST_DIR}/bus_65c02.pio)
+if(PICO_BOARD STREQUAL "pimoroni_pga2350")
+    target_compile_definitions(pet_vga PRIVATE PICOVGA_PGA2350)
+endif()
+
+# Assemble the same GPIO constants that the C driver uses.
+set(pin_header "${CMAKE_CURRENT_SOURCE_DIR}/boards/${PICO_BOARD}.h")
+foreach(program vga bus_65c02)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/${program}.pio")
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/${program}.pio")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${CMAKE_C_COMPILER}" -E -P -x c -imacros "${pin_header}" "${source}" -o "${output}"
+        DEPENDS "${source}" "${pin_header}" VERBATIM)
+    if(program STREQUAL "vga")
+        add_library(vga_pio INTERFACE)
+        pico_generate_pio_header(vga_pio "${output}")
+        target_link_libraries(pet_vga vga_pio)
+    else()
+        pico_generate_pio_header(pet_vga "${output}")
+    endif()
+endforeach()
 
 # Vypnuti UART i USB stdio
 pico_enable_stdio_uart(pet_vga 0)
@@ -86,3 +113,14 @@ target_link_libraries(pet_vga
 
 pico_add_extra_outputs(pet_vga)
 pico_set_binary_type(pet_vga copy_to_ram)
+
+if(PICO_BOARD STREQUAL "pimoroni_pga2350")
+    add_executable(pga2350_av_test av_test.c hardware/vga.c graphics/vga_pixels.c)
+    target_compile_definitions(pga2350_av_test PRIVATE PICOVGA_PGA2350 PICOVGA_AV_TEST)
+    target_link_libraries(pga2350_av_test vga_pio pico_stdlib pico_multicore
+        hardware_clocks hardware_pwm hardware_dma hardware_pio)
+    pico_enable_stdio_uart(pga2350_av_test 0)
+    pico_enable_stdio_usb(pga2350_av_test 0)
+    pico_set_binary_type(pga2350_av_test copy_to_ram)
+    pico_add_extra_outputs(pga2350_av_test)
+endif()

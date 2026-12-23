@@ -8,6 +8,7 @@ echo   [1 or B] busmon
 echo   [2 or V] VGA-2040 (Waveshare RP2040 Zero)
 echo   [3 or A] ACIA (6551 USB)
 echo   [4 or P] VGA-2350 (Olimex PICO2-XXL)
+echo   [5 or G] VGA-2350 (Pimoroni PGA2350)
 set "PROJECT_CHOICE="
 set /p "PROJECT_CHOICE=Choice (then press Enter): "
 if not defined PROJECT_CHOICE (
@@ -22,7 +23,9 @@ if /i "!PROJECT_CHOICE!"=="3" goto :select_acia
 if /i "!PROJECT_CHOICE!"=="A" goto :select_acia
 if /i "!PROJECT_CHOICE!"=="4" goto :select_vga_2350
 if /i "!PROJECT_CHOICE!"=="P" goto :select_vga_2350
-echo Invalid choice. Enter 1, 2, 3, 4, B, V, A or P.
+if /i "!PROJECT_CHOICE!"=="5" goto :select_pga2350
+if /i "!PROJECT_CHOICE!"=="G" goto :select_pga2350
+echo Invalid choice. Enter 1-5, B, V, A, P or G.
 goto :select_project
 
 :select_busmon
@@ -43,6 +46,11 @@ goto :project_selected
 :select_vga_2350
 set "PROJECT_NAME=VGA-2350"
 set "PICO_BOARD=olimex_rp2350_xxl"
+goto :project_selected
+
+:select_pga2350
+set "PROJECT_NAME=VGA-2350"
+set "PICO_BOARD=pimoroni_pga2350"
 
 :project_selected
 set "PICO_SDK_PATH=C:\pico-sdk-2.3.1"

@@ -18,3 +18,36 @@ reliability under sustained load have not been measured.
 The current PIO programs require contiguous D0-D7, A0-A2, and RGB pins.
 The board profile contains `_Static_assert` checks for these layouts and for
 the relevant PIO state-machine and pin conflicts.
+
+## Pimoroni PGA2350
+
+Select `5` / `G` in `build.bat`, or configure `VGA-2350` with
+`-DPICO_BOARD=pimoroni_pga2350` in a separate build directory. This
+experimental profile targets the [carrier schematic](../VGA-2350/pga2350_sch.png)
+and [PGA module](../VGA-2350/Pimoroni_PGA2350_Schematic.pdf).
+
+| GPIO | Carrier signal |
+|---|---|
+| 0-7 | D0-D7, driven only for selected reads |
+| 8-13 | A0-A5; only A0-A3 select one of 16 registers within DEV_2 |
+| 14, 15, 16, 17 | `/MEM_R`, `/CS` (DEV_2), `/RESET`, PHI2 |
+| 18 | IRQ transistor, not driven |
+| 19-21, 22-24, 25-27 | R1-R3, G1-G3, B1-B3 |
+| 28, 29 | HSYNC, VSYNC |
+| 30-31, 32-35 | Stereo audio and SPI, unused |
+| 47 | On-module PSRAM CS, reserved |
+
+There is no firmware status LED. The VGA timing uses the same unqualified
+252 MHz overclock as the Olimex port. For bring-up, check the boot banner
+and sync first (31.5 kHz horizontal, 60 Hz vertical). Standalone VGA and
+stereo audio have been observed on this carrier; the AV test does not
+exercise the bus.
+
+For 65C02 bring-up, load the normal `pet_vga.uf2`, not `pga2350_av_test.uf2`.
+Check for the `PGA2350 / VGA TEST.` banner. Set `BA` on line 15 of both BASIC
+examples to the base address selected by the host's DEV_2 decoder (`49392`
+is only the example default). Start with the [write test](../examples/bus-test.bas);
+it clears the screen and writes a strip of 16 characters and attributes.
+Only after this is visible run the [read/write test](../examples/vga2350-rw.bas).
+It should print `PASS: COLOR, VRAM, CRAM` on the host. Neither a boot banner
+nor a successful bus simulation verifies the physical bus timing.

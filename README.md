@@ -1,7 +1,7 @@
 # PicoVGA
 
 Experimentální VGA terminál pro počítač s procesorem **65C02**, postavený
-pro **Waveshare RP2040-Zero** a **Olimex PICO2-XXL (RP2350B)**. PicoVGA přijímá příkazy po sběrnici
+pro **Waveshare RP2040-Zero**, **Olimex PICO2-XXL** a **Pimoroni PGA2350**. PicoVGA přijímá příkazy po sběrnici
 počítače a vytváří barevný textový obraz pro VGA monitor.
 
 > **Projekt je experimentální.** Časování a elektrická bezpečnost
@@ -18,7 +18,7 @@ počítače a vytváří barevný textový obraz pro VGA monitor.
 - Až 16 překryvných spritů 16 × 16 bodů, jednobarevných i vícebarevných,
   a nahrávatelné znakové dlaždice 8 × 8 přes stávající sběrnici 65C02.
 - Přímý zápis znakové paměti VRAM a barevné paměti CRAM.
-- Osm registrů pro 65C02; na současném hardwaru jsou na `$C0F0–$C0F7`.
+- Osm základních registrů pro 65C02 (`$C0F0–$C0F7`), na PGA2350 dalších osm pro sprity a identifikaci (`$C0F8–$C0FF`).
 - Stavová RGB LED na desce; aktuální implementace jejího blikání zatím
   vyžaduje ověření na hardwaru.
 
@@ -29,6 +29,8 @@ režim, HDMI a zvuk nejsou zatím implementovány.
 
 Podrobný popis registrů, řídicích kódů, barev, zapojení, příkladů a kompletní
 mapy grafických znaků je v [dokumentaci PicoVGA](docs/PicoVGA-dokumentace.md).
+Pro implementaci ovladače 65C02 použijte [mapu registrů](docs/PicoVGA-dokumentace.md#adresování)
+a [bajtové formáty příkazů pro sprity a znaky](docs/PicoVGA-dokumentace.md#sprity).
 
 ## Hardware
 
@@ -73,7 +75,7 @@ nového programu použijte v BASICu `NEW`.
 
 ## Sestavení na Windows
 
-Firmware PicoVGA má varianty pro `waveshare_rp2040_zero` a `olimex_rp2350_xxl`;
+Firmware PicoVGA má varianty pro `waveshare_rp2040_zero`, `olimex_rp2350_xxl` a `pimoroni_pga2350`;
 `busmon` se standardně sestavuje pro Olimex. Používají Pico SDK 2.3.1, ARM GCC, CMake,
 Ninja a Visual Studio C++ Build Tools. SDK musí mít dostupné potřebné
 závislosti; projekt `busmon` například používá TinyUSB.
@@ -90,6 +92,20 @@ Pro VGA na Waveshare zvolte `2` nebo `V`, pro monitor sběrnice `1` nebo `B`. Sk
 nastavené místní cesty `C:\pico-sdk-2.3.1` a
 `C:\arm-none-eabi\bin`; pokud používáte jiné, upravte je v
 [build.bat](build.bat). CMake a Ninja musí být v `PATH`.
+
+Pro **Pimoroni PGA2350** podle [schématu nosné desky](VGA-2350/pga2350_sch.png)
+zvolte `5` nebo `G`. Výsledný `build-VGA-2350-pimoroni_pga2350\pet_vga.uf2`
+nahrajte přes USB v režimu BOOTSEL. Mapu GPIO a postup ověření najdete
+v [hardwarových profilech](docs/HARDWARE_PROFILES.md#pimoroni-pga2350).
+
+Stejná volba sestaví také **`pga2350_av_test.uf2`** pro samostatný test
+bez počítače 65C02. Nahoře jsou čtyři stupnice: červená, zelená, modrá a šedá,
+každá s osmi stupni od černé po maximum. Dole je všech 512 kombinací RGB:
+osm bloků 8 × 8, v každém přibývá červená doprava a zelená dolů. Modrá
+přibývá mezi bloky zleva doprava, pak ve druhé řadě. Na stereovýstupu se opakuje 1 s tónu
+500 Hz vlevo (GP30), 0,25 s ticha, 1 s tónu 1 kHz vpravo (GP31)
+a 0,75 s ticha. Začněte s nízkou hlasitostí na zesilovači.
+Test běží na 126 MHz a neinicializuje sběrnici ani IRQ.
 
 Pro experimentální port VGA na Olimex PICO2-XXL zvolte `4` nebo `P`.
 Používá GP32–34 pro R, GP35–37 pro G, GP38–40 pro B, GP41 pro HSYNC a
@@ -161,8 +177,8 @@ restartu. Diagnostický příznak `OUT` se nastavuje
 bezprostředně po povolení výstupu, samotnou odpověď tedy nezdržuje.
 
 Automatický posun adresy při čtení VRAM může selhat při ztraceném nebo rychle
-opakovaném čtení. Zpracovávají se pouze A0–A2; A3–A5 nerozšiřují sadu
-registrů. Při zahlcení mohou být zápisy ztraceny. Ověřte také 3,3V úrovně.
+opakovaném čtení. Olimex používá A0–A2; PGA2350 používá A0–A3
+pro 16 registrů. Při zahlcení mohou být zápisy ztraceny. Ověřte také 3,3V úrovně.
 
 ### Přímo přes CMake
 
@@ -219,6 +235,23 @@ funkce a časová rezerva dosud nebyly ověřeny na skutečné desce; test není
 hra ani automatické ověření zápisů. Postup měření je v
 [dokumentaci](docs/PicoVGA-dokumentace.md#měření-doby-vykreslení).
 
+**Experiment pro PGA2350 – 256 spritů:** V samostatném adresáři sestavení
+nastavte `-DPICO_BOARD=pimoroni_pga2350 -DPICOVGA_256_SPRITES=ON` a sestavte
+cíl `pet_vga`. Výsledkem je `pga2350_sprites256.uf2`; standardní profil
+zůstává na 16 spritech. Formát příkazů po sběrnici se nemění.
+
+Po nahrání experimentu spusťte [sprites256.bas](examples/sprites256.bas)
+se správnou bází `BA` na řádku 10. Program nahraje 256 očíslovaných spritů
+(ID 0–255) do mřížky s 18 sloupci a všechny posune o osm bodů doprava.
+Při 36 a 37 spritech se nahrávání zastaví pro kontrolu začátku třetí řady;
+`1` pokračuje, `0` nechá obraz na monitoru. Začněte po resetu, aby v mřížce
+nezůstaly sprity z minulého běhu. Poslední řada má čtyři sprity.
+Volbou `1` po posunu celé mřížky přejdete na test zátěže:
+začne se 16 sprity na stejných obrazových řádcích a další počet zadáváte ručně.
+Pozice se po 18 spritech opakují, vyšší ID překreslí nižší. Sledujte poruchy
+i mimo barevný pás a zaznamenejte poslední stabilní a první nestabilní počet.
+Podpora 256 ID nezaručuje vykreslení 256 překryvů v čase jednoho řádku.
+
 Regresní test rendereru a příkazů lze spustit v příkazovém řádku
 s inicializovaným prostředím Visual Studio C++ Build Tools:
 
@@ -235,7 +268,7 @@ Jde o hostitelský test; neověřuje VGA, PIO, DMA ani časování sběrnice.
 | Cesta | Obsah |
 |---|---|
 | [VGA-2040/](VGA-2040/) | Zdrojový kód VGA firmwaru pro RP2040 a znaková sada |
-| [VGA-2350/](VGA-2350/) | Experimentální port pro Olimex PICO2-XXL |
+| [VGA-2350/](VGA-2350/) | Experimentální port pro Olimex PICO2-XXL a Pimoroni PGA2350 |
 | [VGA-2040/hardware/](VGA-2040/hardware/) | Inicializace desky, sběrnice, VGA a stavové LED |
 | [VGA-2040/core/](VGA-2040/core/) | Registry, videopaměť, terminál a sprity |
 | [VGA-2040/graphics/](VGA-2040/graphics/) | Sestavení obrazových řádků |

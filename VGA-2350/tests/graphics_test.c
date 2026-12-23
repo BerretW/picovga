@@ -151,11 +151,11 @@ static void test_sixteen_sprites_and_invalid_packet(void)
 {
     uint32_t buffer[LINE_BUFFER_WORDS];
     sprites_reset();
-    for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
+    for (unsigned int id = 0; id < 16; id++) {
         upload_mono(id, id * 18u, 0, 0x8000u, (id % 7u) + 1u);
     }
     renderer_render_scanline(0, buffer);
-    for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
+    for (unsigned int id = 0; id < 16; id++) {
         assert(pixel(buffer, id * 18u) == (id % 7u) + 1u);
     }
     const uint8_t invalid[] = {0x1B, 2, 15, 0, 2, 0, 0};
@@ -166,11 +166,11 @@ static void test_sixteen_sprites_and_invalid_packet(void)
     uint8_t row[8];
     memset(row, 0x88, sizeof(row));
     sprites_reset();
-    for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
+    for (unsigned int id = 0; id < 16; id++) {
         upload_color(id, id * 18u, 0, row);
     }
     renderer_render_scanline(0, buffer);
-    for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
+    for (unsigned int id = 0; id < 16; id++) {
         for (uint8_t offset = 0; offset < 16; offset++) {
             assert(pixel(buffer, id * 18u + offset) == 7u);
         }
@@ -208,6 +208,48 @@ static void test_glyph_upload_and_restore(void)
     assert(buffer[0] == original);
 }
 
+static void test_full_sprite_id_range(void)
+{
+    uint32_t buffer[LINE_BUFFER_WORDS];
+    sprites_reset();
+    for (unsigned int id = 0; id < 256; ++id) {
+        upload_mono(id, id, 0, 0x8000u, 1u + id % 7u);
+    }
+    renderer_render_scanline(0, buffer);
+    for (unsigned int id = 0; id < 256; ++id) {
+        assert(pixel(buffer, id) == (id < SPRITE_COUNT ? 1u + id % 7u : 0u));
+    }
+    const uint8_t move[] = {0x1B, 2, 255, 0, 0, 0, 1};
+    send(move, sizeof(move));
+    renderer_render_scanline(0, buffer);
+    assert(pixel(buffer, 0) == (SPRITE_COUNT == 256 ? 4u : 1u));
+    assert(pixel(buffer, 255) == 0u);
+}
+
+#ifdef PICOVGA_256_SPRITES
+static void test_band_membership(void)
+{
+    uint32_t buffer[LINE_BUFFER_WORDS];
+    uint8_t move[] = {0x1B, 2, 255, 0, 0, 239, 1};
+    uint8_t packet[40] = {0x1B, 1, 255, 0, 0, 15, 3};
+    memset(packet + 7, 255, 32);
+    packet[39] = 1;
+    sprites_reset();
+    send(packet, sizeof(packet));
+    renderer_render_scanline(32, buffer);
+    assert(pixel(buffer, 0) == 3);
+    send(move, sizeof(move));
+    renderer_render_scanline(32, buffer);
+    assert(pixel(buffer, 0) == 0);
+    renderer_render_scanline(478, buffer);
+    assert(pixel(buffer, 0) == 3);
+    move[6] = 0;
+    send(move, sizeof(move));
+    renderer_render_scanline(478, buffer);
+    assert(pixel(buffer, 0) == 0);
+}
+#endif
+
 int main(void)
 {
     video_memory_clear(0);
@@ -217,6 +259,10 @@ int main(void)
     test_partial_sprite_upload();
     test_sixteen_sprites_and_invalid_packet();
     test_glyph_upload_and_restore();
+    test_full_sprite_id_range();
+#ifdef PICOVGA_256_SPRITES
+    test_band_membership();
+#endif
     puts("Graphics tests passed");
     return 0;
 }

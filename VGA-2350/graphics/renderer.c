@@ -37,30 +37,41 @@ static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
     }
 }
 
+static inline void draw_sprite(uint32_t *buffer, unsigned int id,
+                               uint16_t sprite_y, uint32_t config)
+{
+    if (!(config & SPRITE_ENABLED)) return;
+    uint16_t x = config & SPRITE_X_MASK;
+    uint16_t y = (config >> SPRITE_Y_SHIFT) & 0xFFu;
+    uint16_t row = sprite_y - y;
+    if (sprite_y < y || row >= SPRITE_SIZE) return;
+
+    uint8_t bank = (config & SPRITE_BANK) != 0u;
+    const volatile SpriteSpan *spans = sprites_get_row(id, bank, (uint8_t)row);
+    for (uint8_t half = 0; half < 2u; half++) {
+        sprite_draw_eight(buffer, x + half * 8u, spans[half].mask, spans[half].pixels);
+    }
+}
+
 static void render_sprites(uint16_t vga_line, uint32_t *buffer)
 {
     if (vga_line >= VGA_HEIGHT) return;
 
     uint16_t sprite_y = vga_line >> 1;
     const volatile uint32_t *configs = sprites_get_configs();
-    for (uint8_t id = 0; id < SPRITE_COUNT; id++) {
-        uint32_t config = configs[id];
-        if ((config & SPRITE_ENABLED) == 0u) continue;
-
-        uint16_t x = config & SPRITE_X_MASK;
-        uint16_t y = (config >> SPRITE_Y_SHIFT) & 0xFFu;
-        uint16_t row = sprite_y - y;
-        if (sprite_y < y || row >= SPRITE_SIZE) continue;
-
-        uint8_t bank = (config & SPRITE_BANK) != 0u;
-        const volatile SpriteSpan *spans =
-            sprites_get_row(id, bank, (uint8_t)row);
-        for (uint8_t half = 0; half < 2u; half++) {
-            uint32_t mask = spans[half].mask;
-            uint32_t pixels = spans[half].pixels;
-            sprite_draw_eight(buffer, x + half * 8u, mask, pixels);
+#ifdef PICOVGA_256_SPRITES
+    const volatile uint8_t *groups = sprites_get_band(sprite_y);
+    for (unsigned int group = 0; group < SPRITE_COUNT / 8; ++group) {
+        unsigned int bits = groups[group];
+        for (unsigned int id = group * 8; bits; bits >>= 1, ++id) {
+            if (bits & 1u) draw_sprite(buffer, id, sprite_y, configs[id]);
         }
     }
+#else
+    for (unsigned int id = 0; id < SPRITE_COUNT; id++) {
+        draw_sprite(buffer, id, sprite_y, configs[id]);
+    }
+#endif
 }
 
 void renderer_render_scanline(uint16_t vga_line, uint32_t *buffer)
