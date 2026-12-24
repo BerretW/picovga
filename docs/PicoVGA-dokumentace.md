@@ -899,6 +899,94 @@ Bez pokrytí vrstvou se ukáže index 0 textové palety. Souřadnice v mapě:
 `(obrazový_pixel + scroll) modulo 512`, pro každou osu zvlášť. Kladné X
 posouvá obrázek doleva. Neprůhledný L5 zakryje spodní vrstvy i v okraji.
 
+### Názvosloví dlaždic, tilesetu a map
+
+- **Dlaždice (tile):** jeden 8 × 8 obrazový vzor. Každý pixel dlaždice má
+  index 0–15, ale ne vlastní konečnou barvu; výsledná barva je vybrána z
+  palety buněk.
+- **Tileset (atlas dlaždic):** společné paměťové pole až 256 dlaždic
+  o identifikátorech `0–255`. Bitmapa dlaždice `ID` začíná na bajtu
+  `32 × ID`. Má 8 řádků po 4 bajtech; horní nibble každého bajtu je levý
+  pixel, dolní nibble pravý pixel. Index 0 dlaždice funguje jako
+  průhledná dlaždice v obou tilemapách.
+- **Tilemapa:** mřížka 64 × 64 buněk samostatná pro BG0 a BG1. Každá buňka
+  obsahuje právě dvě hodnoty:
+  - `ID_dlaždice`, hodnota 0–255,
+  - `paleta`, hodnota 0–15.
+- **Metatile:** skupina několika dlaždic vytvářející větší herní prvek, např.
+  2 × 2 dlaždice = 16 × 16 pixelů. PicoVGA metatile nezná jako samostatný
+  typ objektu; hostitelský program zapíše a spravuje jednotlivé dlaždice
+  mapy. To stejné platí pro metatile složený ze spriteů.
+- **Paleta dlaždicové buňky:** přesměrovává 16 indexů bitmapy přes jednu ze
+  16 palet barev. Tato paleta je uložená v tilemapě, tedy jednotlivá buňka
+  může mít jinou paletu než sousední buňka, i když obě zobrazují stejný
+  `ID_dlaždice`.
+- **Dlaždicová vrstva:** vyhodnocení tilemapy scanline po scanline. V BG0 a
+  BG1 lze nezávisle měnit posun, ale ne měnit velikost dlaždic; dlaždice
+  zůstávají 8 × 8.
+- **Atlasový slot:** konkrétní pozice dlaždice v tilesetu. Změna bitmapy
+  atlasového slotu se projeví ve všech buňkách, které na tento slot odkazují.
+  Změna buňky je rychlejší než nahrávání stejné bitmapy do více pozic.
+
+Tilemapa tedy říká: *„Do této mřížkové buňky vlož tuto dlaždici z atlasu a
+použij tuto 16barevnou paletu.“* Tileset definuje tvary, tilemapa definuje
+jejich rozmístění a palety.
+
+**Adresování mapové buňky**
+
+Adresa buňky BG0 nebo BG1 na souřadnicích `X,Y` je:
+
+```text
+adresa = 2 × (64 × Y + X)
+```
+
+Obsah na této adrese je:
+
+```text
+bajt0 = ID dlaždice  (0–255)
+bajt1 = číslo palety  (0–15)
+```
+
+Rozměry mapy jsou 64 × 64, souřadnice proto musí být 0–63. Zápis každé
+mapové položky musí být sudý a v párech, protože každá buňka zabírá dva bajty.
+
+Pro zápis jedné buňky je nejprve potřeba nastavit kurzor příkazem `op=3`,
+potom poslat blok příkazem `op=4`:
+
+```text
+ESC,8,3,4, cílová_vrstva, LO(adresa), byte1(adresa), byte2(adresa)
+ESC,8,4,2, ID_dlaždice, číslo_palety
+```
+
+Cílová vrstva je `1` pro BG0 nebo `2` pro BG1. Adresu 24 bitů zapisuje
+`op=3` jako little-endian: `LO(adresa), byte1(adresa), byte2(adresa)`.
+
+Například změna buňky na `(X,Y)=(20,10)` mapy BG0 na dlaždici 42 a paletu 3
+má adresu `2 × (64 × 10 + 20) = 1280` a zápis v BASICu:
+
+```basic
+BA = 49392
+POKE BA,27 : POKE BA,8 : POKE BA,3 : POKE BA,4
+POKE BA,1 : POKE BA,0 : POKE BA,5 : POKE BA,0
+POKE BA,27 : POKE BA,8 : POKE BA,4 : POKE BA,2
+POKE BA,42 : POKE BA,3
+```
+
+Změna palety za běhu nevyžaduje nový nahrávatelný tileset ani nový přenos
+bitmapy. Důležité je změnit pouze druhý bajt mapové buňky:
+
+```text
+původní_buňka = [42, 3]
+animovaná_buňka = [42, 7]
+```
+
+Pro blikající květinu nebo mák lze proto stejnou dlaždici opakovaně překreslit
+různými paletami; pro paletovou animaci není potřeba měnit `ID_dlaždice`.
+Obecně lze měnit každý snímek i `ID_dlaždice`, nebo obě položky najednou.
+Změna live mapy se projeví na nejbližším vykreslovaném snímku; `op=2`
+zajišťuje commit konfigurace vrstev, nikoli přenos nebo překreslení obsahu
+tilemapy.
+
 **Každý paket:** na `BA+0` pošlete `$1B,$08,op,N` a přesně `N` datových bajtů.
 `N` je délka dat, ne celého paketu. Všechna vícebajtová čísla jsou little-endian.
 Chybné pakety se spotřebují celé, nic nezapíší a nastaví stav 2.
