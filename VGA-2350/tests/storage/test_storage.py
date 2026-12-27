@@ -230,6 +230,23 @@ class Storage(unittest.TestCase):
                 bus.write(14, 4)
                 bus.drain()
                 self.assertEqual(bus.read(), 8)
+
+                complete(43, b"/SUB")
+                bus.packet(0)
+                complete(44)
+                bus.packet(3, b"\x00")
+                bus.write(14, 6)
+                fence()
+                self.assertEqual(bus.read(), 12)
+                bus.packet(1, u16(0))
+                fence()
+                entry = bytearray([bus.read()])
+                for _ in range(11):
+                    bus.packet(2)
+                    fence()
+                    entry.append(bus.read())
+                self.assertEqual(entry[1:], u32(size) + b"NEW.BIN")
+                bus.packet(0)
                 bus.write(15, 0xf2)
                 bus.drain()
                 self.assertEqual(bus.read(15), 0xa6)
@@ -248,17 +265,20 @@ class Storage(unittest.TestCase):
         bus.drain()
         self.assertEqual(bus.read(), 5)
 
+        reset_reads = []
+
         def interrupt(kind):
             bus.reset()
-            self.assertEqual(bus.read(15), 0xa6)
+            reset_reads.append(bus.read(15))
             bus.write(14, 4)
             bus.drain()
-            self.assertEqual(bus.read(), 0)
+            reset_reads.append(bus.read())
             return 7
 
         self.card.hook = interrupt
         lib.registers_poll_storage()
         self.card.hook = None
+        self.assertEqual(reset_reads, [0xa6, 0])
         self.assertEqual(bus.read(), 0)
         lib.registers_poll_storage()
         bus.packet(16)
