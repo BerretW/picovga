@@ -23,7 +23,7 @@ enum storage_error {
 void storage_init(void);
 void storage_reset(void);
 void storage_command(uint8_t op, const uint8_t *payload, unsigned n);
-void storage_poll(void);
+bool storage_poll(void); /* True when a current-generation result is published. */
 uint8_t storage_response(uint8_t bank);
 bool storage_cancelled(void);
 

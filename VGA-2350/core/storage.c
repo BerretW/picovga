@@ -354,16 +354,16 @@ static uint8_t execute(Request *q)
     }
 }
 
-void storage_poll(void)
+bool storage_poll(void)
 {
     uint32_t irq = save_and_disable_interrupts();
     if (cleanup) {
         cleanup = false;
         restore_interrupts(irq);
         abandon();
-        return;
+        return false;
     }
-    if (!queued) { restore_interrupts(irq); return; }
+    if (!queued) { restore_interrupts(irq); return false; }
     Request *q = &slots[producer];
     producer ^= 1;
     executing = generation;
@@ -376,7 +376,8 @@ void storage_poll(void)
     if (e == ST_IO) abandon();
 
     irq = save_and_disable_interrupts();
-    if (!storage_cancelled()) {
+    bool completed = !storage_cancelled();
+    if (completed) {
         owner_view = owner;
         error_view = e;
         cursor = 0;
@@ -384,4 +385,5 @@ void storage_poll(void)
         phase = e ? ST_ERROR : ST_DONE;
     }
     restore_interrupts(irq);
+    return completed;
 }

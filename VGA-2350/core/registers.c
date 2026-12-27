@@ -59,11 +59,16 @@ static void store_locked(RegisterId reg, uint32_t value)
 #endif
 }
 
+static void store_with_window_locked(RegisterId reg, uint32_t value)
+{
+    store_locked(reg, value);
+    if (window_register && reg == window_register) store_locked(REG_VRAM_DATA, value);
+}
+
 static void registers_store_read(RegisterId reg, uint32_t value)
 {
     critical_section_enter_blocking(&read_regs_lock);
-    store_locked(reg, value);
-    if (window_register && reg == window_register) store_locked(REG_VRAM_DATA, value);
+    store_with_window_locked(reg, value);
     critical_section_exit(&read_regs_lock);
 }
 
@@ -85,6 +90,7 @@ void registers_open_window(uint8_t register_id)
 }
 
 static uint8_t response_bank;
+enum { API_ID = 0xA6, FENCE_FIRST = 0xF0, FENCE_LAST = 0xF1, FENCE_EXIT = 0xF2 };
 
 static uint8_t response(void)
 {
@@ -97,12 +103,24 @@ static uint8_t response(void)
     return layers_response(response_bank);
 }
 
+void registers_refresh_response(void)
+{
+    critical_section_enter_blocking(&read_regs_lock);
+    uint8_t reply = response();
+    if ((uint8_t)read_regs[REG_SPR_MAX_ID] != reply)
+        store_with_window_locked(REG_SPR_MAX_ID, reply);
+    critical_section_exit(&read_regs_lock);
+}
+
 void registers_poll_graphics(void)
 {
     layers_step();
-    uint8_t reply=response();
-    if ((uint8_t)read_regs[REG_SPR_MAX_ID]!=reply)
-        registers_store_read(REG_SPR_MAX_ID,reply);
+    registers_refresh_response();
+}
+
+void registers_poll_storage(void)
+{
+    if (storage_poll()) registers_refresh_response();
 }
 
 static void select_sprite(uint8_t id)
@@ -120,6 +138,7 @@ void registers_init(void)
 {
     critical_section_init(&read_regs_lock);
     window_register = 0;
+    response_bank = 0;
 #ifndef PICOVGA_RP2040
     pio_read_cache_enabled = false;
 #endif
@@ -143,7 +162,7 @@ void registers_init(void)
     layers_init();
     storage_init();
     audio_init();
-    registers_store_read(REG_API_ID, 0xA6);
+    registers_store_read(REG_API_ID, API_ID);
 }
 
 void registers_sync_vram(void)
@@ -239,6 +258,14 @@ void registers_write(uint8_t register_id, uint8_t data)
             }
             break;
         case REG_API_ID:
+#ifndef PICOVGA_RP2040
+            if (data >= FENCE_FIRST && data <= FENCE_EXIT) {
+                /* The echo acknowledges queued writes, not SD I/O completion. */
+                registers_refresh_response();
+                registers_store_read(REG_API_ID, data == FENCE_EXIT ? API_ID : data);
+                break;
+            }
+#endif
             text_palette_select(data);
             break;
         case REG_VRAM_ADDR_LOW:
@@ -317,6 +344,7 @@ void registers_reset(void)
     audio_reset();
     response_bank=0;
     registers_store_read(REG_SPR_MAX_ID,255);
+    registers_store_read(REG_API_ID, API_ID);
     select_sprite(0);
     register_state.color = 0x02u;
     register_state.control = 0x05u;

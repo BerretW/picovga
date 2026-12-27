@@ -47,6 +47,8 @@ void registers_set_status(uint32_t status);
 void registers_set_frame_status(uint16_t next_line);
 void registers_poll_vram_dma_increment(int dma_channel);
 void registers_poll_graphics(void);
+void registers_poll_storage(void);
+void registers_refresh_response(void);
 /* ESC $0E: show logical register 8-15 on REG_VRAM_DATA until VRAM address write. */
 void registers_open_window(uint8_t register_id);
 volatile uint32_t *registers_read_table(void);
