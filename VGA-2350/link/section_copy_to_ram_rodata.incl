@@ -5,6 +5,8 @@ SECTIONS
     .storage_xip : {
         *ff.c.obj(.text* .rodata*)
         *ff.c.o(.text* .rodata*)
+        *ff_oem.c.obj(.text* .rodata*)
+        *ff_oem.c.o(.text* .rodata*)
         *storage.c.obj(.text* .rodata*)
         *storage.c.o(.text* .rodata*)
         *sd_spi.c.obj(.text* .rodata*)
