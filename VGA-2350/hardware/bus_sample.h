@@ -8,7 +8,12 @@
 
 #define BUS_RAW_MEM_R_BIT (PIN_MEM_R - BUS_SAMPLE_BASE)
 #define BUS_RAW_CS_BIT (PIN_CS - BUS_SAMPLE_BASE)
+#if PIN_RESET >= BUS_SAMPLE_BASE && PIN_RESET < BUS_SAMPLE_BASE + BUS_SAMPLE_BITS
 #define BUS_RAW_RESET_BIT (PIN_RESET - BUS_SAMPLE_BASE)
+#endif
+#ifdef PIN_MEM_W
+#define BUS_RAW_MEM_W_BIT (PIN_MEM_W - BUS_SAMPLE_BASE)
+#endif
 #define BUS_RAW_PHI2_BIT (PIN_PHI2 - BUS_SAMPLE_BASE)
 #define BUS_RAW_DATA_SHIFT (PIN_D0 - BUS_SAMPLE_BASE)
 #define BUS_RAW_ADDRESS_SHIFT (PIN_A0 - BUS_SAMPLE_BASE)
@@ -18,10 +23,14 @@ static inline bool bus_decode_write(uint32_t raw, uint8_t *data,
 {
     uint32_t required = (1u << BUS_RAW_MEM_R_BIT) |
                         (1u << BUS_RAW_PHI2_BIT);
-#ifndef PICOVGA_IGNORE_BUS_RESET
+#if defined(BUS_RAW_RESET_BIT) && !defined(PICOVGA_IGNORE_BUS_RESET)
     required |= (1u << BUS_RAW_RESET_BIT);
 #endif
-    if ((raw & required) != required || (raw & (1u << BUS_RAW_CS_BIT))) {
+    uint32_t forbidden = 1u << BUS_RAW_CS_BIT;
+#ifdef BUS_RAW_MEM_W_BIT
+    forbidden |= 1u << BUS_RAW_MEM_W_BIT;
+#endif
+    if ((raw & required) != required || (raw & forbidden)) {
         return false;
     }
     *data = (raw >> BUS_RAW_DATA_SHIFT) & 0xFFu;

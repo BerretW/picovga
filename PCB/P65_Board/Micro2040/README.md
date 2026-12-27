@@ -43,8 +43,15 @@ Synchronizace jde z GP14 a GP15 přes 200 Ω. Jeden bit na kanál znamená
 **RGB111 (3 bity, 8 barev)**. Na kartě není audio, slot SD ani zapojený
 výstup IRQ.
 
-[Firmware RP2040-Zero](../../../VGA-2040/boards/waveshare_rp2040_zero.h)
-používá osm registrů (A0–A2); přibližně 640 × 480 při 60 Hz a text
-40 × 25 jsou parametry firmwaru, nikoli pevné režimy zapojené na PCB.
+## Využití ve firmwaru
+
+[Profil RP2040-Zero](../../../VGA-2350/boards/waveshare_rp2040_zero.h)
+(`.\build.bat rp2040-zero`) je sestavený ze stejného zdrojového kódu jako
+ostatní desky. Má 256 spritů, palety, šest vrstev a bitmapu 320 × 240;
+paletové barvy se zaokrouhlují na 8 barev zapojení. Na osm registrů
+(A0–A2) navazuje [okno registrů 8–15](../../../docs/PicoVGA-dokumentace.md#okno-registrů-815).
+Zvuk a SD vrací „nepodporováno“, bitmapa 640 × 480 není. Obraz
+přibližně 640 × 480 při 60 Hz a text 40 × 25 jsou parametry firmwaru.
+Jednotný firmware ještě nebyl ověřen na desce.
 
 [sdk]: https://github.com/raspberrypi/pico-sdk/blob/master/src/boards/include/boards/waveshare_rp2040_zero.h

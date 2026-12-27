@@ -7,22 +7,52 @@ development platform.
 
 The board profile declares all GPIO pins, clock and voltage settings, PIO
 state-machine assignments, control polarities, GPIO pull resistors, drive
-strength, and status LED parameters. The RP2040-Zero settings are in
-[VGA-2040/boards/waveshare_rp2040_zero.h](../VGA-2040/boards/waveshare_rp2040_zero.h).
+strength, and status LED parameters. All three boards are built from the
+same [VGA-2350](../VGA-2350/) source tree and expose the same command set and
+API ID `$A6`; the profiles live in [VGA-2350/boards/](../VGA-2350/boards/).
 
-The experimental Olimex profile is in [VGA-2350/](../VGA-2350/); its board
-header is
-[olimex_rp2350_xxl.h](../VGA-2350/boards/olimex_rp2350_xxl.h).
-Basic 65C02 register writes and reads have been confirmed on the Olimex
-prototype with the earlier bus wiring. The current profile does not match
-the [Olimex V2 carrier](../PCB/P65_Board/Olimex-2350-XXL/README.md).
-On the earlier prototype, use [vga2350-rw.bas](../examples/vga2350-rw.bas)
-with the normal firmware to check register and VRAM/CRAM readback. Bus
-timing margins and reliability under sustained load have not been measured.
+| | RP2040-Zero | Olimex V2 | PGA2350 |
+|---|---|---|---|
+| Registers on the bus | 8 (8-15 through `ESC $0D`/`$0E`) | 16 | 16 |
+| DAC | RGB111 | RGB333 | RGB333 |
+| Sprite IDs, layers | 0-255, six | 0-255, six | 0-255, six |
+| Bitmap modes | 320x240 | 320x240, 640x480 | 320x240, 640x480 |
+| Audio, SD | unsupported status | yes | yes |
 
-The current PIO programs require contiguous D0-D7, A0-A2, and RGB pins.
-The board profile contains `_Static_assert` checks for these layouts and for
-the relevant PIO state-machine and pin conflicts.
+The unified build has not yet been validated on any of the boards.
+
+## Waveshare RP2040-Zero
+
+[Board header](../VGA-2350/boards/waveshare_rp2040_zero.h). GP0-GP7 data,
+GP8-GP10 A0-A2, GP11-GP13 `/MEM_R`, `/CS`, `/MEM_W`, GP14/15 sync, GP16 LED,
+GP26-GP28 RGB, GP29 `/RESET`. It uses the RP2040-specific bus and VGA PIO
+programs, which require contiguous D0-D7, A0-A2 and RGB pins (checked by
+`_Static_assert`).
+
+## Olimex PICO2-XXL V2
+
+The experimental [Olimex V2 profile](../VGA-2350/boards/olimex_rp2350_xxl.h)
+targets the [V2 carrier](../PCB/P65_Board/Olimex-2350-XXL/README.md), not the
+earlier prototype. Run `build.bat olimex-v2` (or choose `4` / `P`).
+The firmware uses GP16–GP23 as data inputs, GP0–GP7 as dedicated outputs,
+and GP43 for bus reset. GP47 (`BUS_READY`) stays low during setup and
+while firmware handles reset; the carrier gates the P65 read driver with
+`BUS_READY`, `/RESET`, `/DEV_2` and `/MEM_R`.
+
+| GPIO | Carrier signal |
+|---|---|
+| 0-7 / 16-23 | Data out / data in |
+| 26-31 | A0-A5; A0-A3 select one of 16 registers |
+| 12, 13, 14, 15 | `/MEM_R`, `/CS`, `/MEM_W`, PHI2 |
+| 43, 47 | `/RESET`, BUS_READY |
+| 32-34, 35-37, 38-40 | R, G, B |
+| 41, 42 | HSYNC, VSYNC |
+| 44, 46 | Left and right PWM audio |
+| 9, 10, 11, 24 | microSD on the module: CS, SCK, MOSI, MISO (SPI1) |
+
+Earlier Olimex hardware results do not validate V2. Start with a slow
+65C02 clock, run the [write test](../examples/bus-test.bas) and then the
+[read/write test](../examples/vga2350-rw.bas).
 
 ## Pimoroni PGA2350
 

@@ -22,25 +22,19 @@
 #define VGA_BACK_PORCH_LINES 33u
 #define VGA_COLOR_COUNT 8u
 
-#ifdef PICOVGA_PGA2350
 #define SPRITE_COUNT 256u
-#else
-#define SPRITE_COUNT 16u
-#endif
 #define SPRITE_SIZE 16u
 #define SPRITE_MONO_BYTES (SPRITE_SIZE * SPRITE_SIZE / 8u)
 #define SPRITE_COLOR_BYTES (SPRITE_SIZE * SPRITE_SIZE / 2u)
 
 #define SPRITE_X_MASK 0x1FFu
 #define SPRITE_Y_SHIFT 9u
-#define SPRITE_COLOR_SHIFT 17u
 #define SPRITE_ENABLED (1u << 20u)
 #define SPRITE_BANK (1u << 21u)
 #define SPRITE_MULTICOLOR (1u << 22u)
 #define SPRITE_PALETTE_SHIFT 23u
 #define SPRITE_PALETTE_MASK (15u << SPRITE_PALETTE_SHIFT)
 
-#ifdef PICOVGA_PGA2350
 #define SPRITE_SCALE_X_SHIFT 17u
 #define SPRITE_SCALE_Y_SHIFT 27u
 #define SPRITE_SCALE_X_MASK (3u << SPRITE_SCALE_X_SHIFT)
@@ -49,15 +43,11 @@
 #define SPRITE_MIRROR_Y (1u << 30u)
 #define SPRITE_TRANSFORM_MASK (SPRITE_SCALE_X_MASK | SPRITE_SCALE_Y_MASK | \
                                SPRITE_MIRROR_X | SPRITE_MIRROR_Y)
-#endif
 
 #define STATUS_READY 0x80u
 #define STATUS_VBLANK 0x01u
-#ifdef PICOVGA_PGA2350
+/* Logical registers. Boards with only A0-A2 reach 8-15 via ESC $0D/$0E. */
 #define REGISTER_COUNT 16u
-#else
-#define REGISTER_COUNT 8u
-#endif
 
 #define LINE_BUFFER_COUNT 2u
 #define LINE_BUFFER_WORDS (TEXT_COLUMNS)

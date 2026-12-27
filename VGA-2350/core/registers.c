@@ -4,11 +4,9 @@
 #include "sprites.h"
 #include "text_palette.h"
 #include "layers.h"
-#ifdef PICOVGA_PGA2350
 #include "storage.h"
 #include "../hardware/audio.h"
 #include "../hardware/bus.h"
-#endif
 #include "../hardware/board.h"
 #include "../config/board_config.h"
 
@@ -38,30 +36,38 @@ static volatile uint32_t __attribute__((aligned(REGISTER_COUNT * sizeof(uint32_t
 };
 
 static critical_section_t read_regs_lock;
+static uint8_t window_register; /* 0 = REG_VRAM_DATA shows VRAM */
+#ifndef PICOVGA_RP2040
 static bool pio_read_cache_enabled;
 
 static void publish_cache_word(uint word)
 {
     uint index = word * (REGISTER_COUNT / 4u);
-#ifdef PICOVGA_PGA2350
     uint32_t packed = 0;
     for (uint i = 0; i < 4; ++i) packed = (packed << 8) | (uint8_t)read_regs[index + i];
-#else
-    uint32_t packed = (read_regs[index] & 0xFFFFu) | (read_regs[index + 1u] << 16);
-#endif
     PIO_BUS_READ_BLOCK->rxf_putget[SM_BUS_READ][word] = packed;
+}
+#endif
+
+static void store_locked(RegisterId reg, uint32_t value)
+{
+    read_regs[reg] = 0xFF00u | value;
+#ifndef PICOVGA_RP2040
+    if (pio_read_cache_enabled) {
+        publish_cache_word((uint)reg / (REGISTER_COUNT / 4u));
+    }
+#endif
 }
 
 static void registers_store_read(RegisterId reg, uint32_t value)
 {
     critical_section_enter_blocking(&read_regs_lock);
-    read_regs[reg] = 0xFF00u | value;
-    if (pio_read_cache_enabled) {
-        publish_cache_word((uint)reg / (REGISTER_COUNT / 4u));
-    }
+    store_locked(reg, value);
+    if (window_register && reg == window_register) store_locked(REG_VRAM_DATA, value);
     critical_section_exit(&read_regs_lock);
 }
 
+#ifndef PICOVGA_RP2040
 void registers_enable_pio_read_cache(void)
 {
     critical_section_enter_blocking(&read_regs_lock);
@@ -69,8 +75,15 @@ void registers_enable_pio_read_cache(void)
     pio_read_cache_enabled = true;
     critical_section_exit(&read_regs_lock);
 }
+#endif
 
-#ifdef PICOVGA_PGA2350
+void registers_open_window(uint8_t register_id)
+{
+    if (register_id < REG_SPR_ID || register_id > REG_API_ID) return;
+    window_register = register_id;
+    registers_store_read(REG_VRAM_DATA, (uint8_t)read_regs[register_id]);
+}
+
 static uint8_t response_bank;
 
 static uint8_t response(void)
@@ -100,14 +113,16 @@ static void select_sprite(uint8_t id)
     registers_store_read(REG_SPR_X_HI, (config & SPRITE_X_MASK) >> 8);
     registers_store_read(REG_SPR_Y, (uint8_t)(config >> SPRITE_Y_SHIFT));
     registers_store_read(REG_SPR_VISIBLE, (config & SPRITE_ENABLED) != 0);
-    registers_store_read(REG_SPR_APPLY_STATUS, id > SPRITE_COUNT - 1u ? SPR_INVALID_ID : SPR_OK);
+    registers_store_read(REG_SPR_APPLY_STATUS, SPR_OK);
 }
-#endif
 
 void registers_init(void)
 {
     critical_section_init(&read_regs_lock);
+    window_register = 0;
+#ifndef PICOVGA_RP2040
     pio_read_cache_enabled = false;
+#endif
     register_state.cursor_x = 0;
     register_state.cursor_y = 0;
     register_state.color = 0x02u;
@@ -122,7 +137,6 @@ void registers_init(void)
     read_regs[REG_CURSOR_Y] = 0xFF00u;
     read_regs[REG_COLOR] = 0xFF00u | 0x02u;
     read_regs[REG_CONTROL] = 0xFF00u | 0x05u;
-#ifdef PICOVGA_PGA2350
     select_sprite(0);
     registers_store_read(REG_SPR_MAX_ID, SPRITE_COUNT - 1u);
     text_palette_init();
@@ -130,7 +144,6 @@ void registers_init(void)
     storage_init();
     audio_init();
     registers_store_read(REG_API_ID, 0xA6);
-#endif
 }
 
 void registers_sync_vram(void)
@@ -146,7 +159,7 @@ void registers_sync_vram(void)
     }
     registers_store_read(REG_VRAM_ADDR_LOW, address & 0xFFu);
     registers_store_read(REG_VRAM_ADDR_HIGH, high);
-    registers_store_read(REG_VRAM_DATA, value);
+    if (!window_register) registers_store_read(REG_VRAM_DATA, value);
 }
 
 void registers_sync_cursor(void)
@@ -169,6 +182,7 @@ void registers_set_frame_status(uint16_t next_line)
 
 void registers_advance_vram_read(void)
 {
+    if (window_register) return;
     uint16_t address = register_state.vram_address + 1u;
     if (address >= VRAM_SIZE) {
         address = 0u;
@@ -197,7 +211,6 @@ void registers_write(uint8_t register_id, uint8_t data)
     switch ((RegisterId)register_id) {
         case REG_DATA_STATUS:
             break;
-#ifdef PICOVGA_PGA2350
         case REG_SPR_ID:
             select_sprite(data);
             break;
@@ -228,13 +241,14 @@ void registers_write(uint8_t register_id, uint8_t data)
         case REG_API_ID:
             text_palette_select(data);
             break;
-#endif
         case REG_VRAM_ADDR_LOW:
+            window_register = 0;
             register_state.vram_address =
                 (uint16_t)((register_state.vram_address & 0xFF00u) | data);
             registers_sync_vram();
             break;
         case REG_VRAM_ADDR_HIGH:
+            window_register = 0;
             register_state.vram_select_color = (data & 0x80u) != 0u;
             register_state.vram_address =
                 (uint16_t)((register_state.vram_address & 0x00FFu) |
@@ -296,7 +310,7 @@ void registers_write(uint8_t register_id, uint8_t data)
 
 void registers_reset(void)
 {
-#ifdef PICOVGA_PGA2350
+    window_register = 0;
     text_palette_reset();
     layers_reset();
     storage_reset();
@@ -304,7 +318,6 @@ void registers_reset(void)
     response_bank=0;
     registers_store_read(REG_SPR_MAX_ID,255);
     select_sprite(0);
-#endif
     register_state.color = 0x02u;
     register_state.control = 0x05u;
     register_state.vram_address = 0;

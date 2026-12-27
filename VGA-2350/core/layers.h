@@ -11,6 +11,11 @@ typedef struct {
 
 enum { LAYER_TERMINAL, LAYER_RGB333, LAYER_RGB332 };
 enum { GFX_OK, GFX_BUSY, GFX_INVALID };
+#ifdef PICOVGA_RP2040
+#define LAYER_MODE_MAX LAYER_RGB333
+#else
+#define LAYER_MODE_MAX LAYER_RGB332
+#endif
 
 void layers_init(void);
 void layers_reset(void);
@@ -24,7 +29,7 @@ void layers_draw_bg(unsigned bg, unsigned y, const LayerView *view, uint8_t *ind
 void layers_pack_lowres(const LayerView *view, unsigned y, const uint8_t *indices,
                         const uint8_t *coverage, const uint16_t *colors,
                         uint16_t backdrop, uint32_t *output);
-// The first row y must be even and followed by another active row.
+// RP2350 only. The first row y must be even and followed by another active row.
 void layers_pack_hires_pair(const LayerView *view, unsigned y, const uint8_t *indices,
                             const uint8_t *coverage, const uint16_t *colors,
                             uint16_t backdrop, uint32_t *first, uint32_t *second);

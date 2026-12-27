@@ -15,7 +15,7 @@
 #include "vga.pio.h"
 #include <string.h>
 
-#if defined(PICOVGA_PGA2350) && !defined(PICOVGA_AV_TEST)
+#ifndef PICOVGA_AV_TEST
 #define LAYER_SCANOUT
 enum { lines_per_dma = 2 };
 #else
@@ -47,18 +47,13 @@ static uint32_t *prepare_line(uint16_t line, uint8_t index)
 }
 #else
 static RenderLine rendered_line;
-#ifdef PICOVGA_PGA2350
 static uint16_t frame_colors[PALETTE_COLORS];
 static uint8_t coverage[LOGICAL_WIDTH];
 static uint32_t line_buffers[LINE_BUFFER_COUNT][2*(1+(VGA_WIDTH+2)/3)];
 static unsigned prepared_words;
-#else
-static uint32_t line_buffers[LINE_BUFFER_COUNT][lines_per_dma * VGA_LINE_WORDS];
-#endif
 
 static uint32_t *prepare_line(uint16_t line, uint8_t index)
 {
-#ifdef PICOVGA_PGA2350
     if (line == 0) renderer_begin_frame(frame_colors);
     LayerView view=renderer_view();
     bool hi=view.mode==LAYER_RGB332;
@@ -88,11 +83,7 @@ static uint32_t *prepare_line(uint16_t line, uint8_t index)
     // A missed line deadline cannot shift the origin of subsequent frames.
     if (line == VGA_HEIGHT + VGA_FRONT_PORCH_LINES + VGA_SYNC_LINES)
         a[0] |= 1024u;
-#else
-    renderer_render_scanline(line, rendered_line);
-    vga_expand_scanline(rendered_line, line_buffers[index]);
-#endif
-    return line_buffers[index];
+    return a;
 }
 #endif
 
@@ -233,7 +224,7 @@ void vga_core1_main(void)
         gpio_put(PICOVGA_RENDER_PROFILE_PIN, false);
 #endif
         dma_channel_wait_for_finish_blocking(dma_channel);
-#if defined(PICOVGA_PGA2350) && !defined(PICOVGA_AV_TEST)
+#if !defined(PICOVGA_AV_TEST)
         // 525 is odd: the last blank line must not spill into the next frame.
         dma_channel_set_trans_count(dma_channel, prepared_words, false);
 #endif

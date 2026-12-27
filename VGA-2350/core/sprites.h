@@ -5,17 +5,16 @@
 #include <stdint.h>
 
 #include "../config/video_config.h"
+#include "../../common/sprite_bands.h"
 
 typedef enum {
     SPRITE_RX_IDLE,
     SPRITE_RX_OPCODE,
     SPRITE_RX_PAYLOAD,
-#ifdef PICOVGA_PGA2350
     SPRITE_RX_LAYERS,
     SPRITE_RX_DEVICE_OP,
     SPRITE_RX_DEVICE_SIZE,
     SPRITE_RX_DEVICE_DATA
-#endif
 } SpriteReceiverState;
 
 typedef struct {
@@ -31,11 +30,7 @@ typedef struct {
     uint8_t receiver_size;
     uint8_t receiver_offset;
     uint8_t receiver_bank;
-#ifdef PICOVGA_PGA2350
     uint8_t receiver_data[UINT8_MAX];
-#else
-    uint8_t receiver_data[SPRITE_COLOR_BYTES + 5u];
-#endif
 } SpriteState;
 
 /** Reset all sprite configuration and receiver state. */
@@ -47,17 +42,15 @@ SpriteStatus sprites_move(uint8_t id, uint16_t x, uint8_t y, bool visible);
 bool graphics_receive_byte(uint8_t data);
 uint32_t sprites_get_config(uint8_t id);
 const volatile uint32_t *sprites_get_configs(void);
-#ifdef PICOVGA_PGA2350
+const volatile uint8_t *sprites_get_band(uint16_t y);
 static inline unsigned sprite_source_coord(unsigned offset, unsigned scale, bool mirror)
 {
     unsigned source = scale == 1u ? offset * 2u : scale == 2u ? offset / 2u : offset;
     return mirror ? 15u - source : source;
 }
 
-const volatile uint8_t *sprites_get_band(uint16_t y);
 uint8_t sprites_transform_status(void);
 uint8_t sprites_collision_status(void);
-#endif
 const volatile SpriteSpan *sprites_get_row(uint8_t id, uint8_t bank,
                                            uint8_t row);
 

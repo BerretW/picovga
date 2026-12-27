@@ -18,8 +18,10 @@ project(pet_vga_2350 C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
-if(NOT PICO_BOARD STREQUAL "olimex_rp2350_xxl" AND NOT PICO_BOARD STREQUAL "pimoroni_pga2350")
-    message(FATAL_ERROR "VGA-2350 requires olimex_rp2350_xxl or pimoroni_pga2350")
+if(NOT PICO_BOARD STREQUAL "olimex_rp2350_xxl" AND NOT PICO_BOARD STREQUAL "pimoroni_pga2350"
+   AND NOT PICO_BOARD STREQUAL "waveshare_rp2040_zero")
+    message(FATAL_ERROR
+        "PicoVGA requires olimex_rp2350_xxl, pimoroni_pga2350 or waveshare_rp2040_zero")
 endif()
 
 set(PICOVGA_RENDER_PROFILE_PIN "" CACHE STRING
@@ -33,14 +35,12 @@ endif()
 
 add_executable(pet_vga
     main.c
-    hardware/board.c
-    hardware/bus.c
-    hardware/status_led.c
-    hardware/vga.c
     core/registers.c
     core/video_memory.c
     core/terminal.c
     core/sprites.c
+    core/text_palette.c
+    core/layers.c
     graphics/renderer.c
     graphics/vga_pixels.c
 )
@@ -48,6 +48,9 @@ add_executable(pet_vga
 target_include_directories(pet_vga PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
 )
+
+# Nothing allocates dynamically; the SRAM goes to the frame and layer buffers.
+target_compile_definitions(pet_vga PRIVATE PICO_HEAP_SIZE=0)
 
 if(PICOVGA_READ_DIAGNOSTIC)
     target_compile_definitions(pet_vga PRIVATE PICOVGA_READ_DIAGNOSTIC=1)
@@ -67,35 +70,64 @@ if(NOT PICOVGA_RENDER_PROFILE_PIN STREQUAL "")
         PICOVGA_RENDER_PROFILE_PIN=${PICOVGA_RENDER_PROFILE_PIN})
 endif()
 
-if(PICO_BOARD STREQUAL "pimoroni_pga2350")
+# All boards build the same core and graphics; only the drivers differ.
+if(PICO_BOARD STREQUAL "waveshare_rp2040_zero")
+    if(PICOVGA_READ_DIAGNOSTIC OR PICOVGA_DMA_DIAGNOSTIC OR PICOVGA_IGNORE_BUS_RESET)
+        message(FATAL_ERROR "Bus diagnostic options are available on RP2350 boards only")
+    endif()
+    target_compile_definitions(pet_vga PRIVATE PICOVGA_RP2040)
+    target_sources(pet_vga PRIVATE
+        hardware/board_rp2040.c
+        hardware/bus_rp2040.c
+        hardware/status_led_rp2040.c
+        hardware/vga_rp2040.c
+        core/no_devices.c
+    )
+    foreach(program vga bus_65c02)
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${program}_rp2040.pio"
+                       "${CMAKE_CURRENT_BINARY_DIR}/${program}.pio" COPYONLY)
+        pico_generate_pio_header(pet_vga "${CMAKE_CURRENT_BINARY_DIR}/${program}.pio")
+    endforeach()
+else()
     # Core 0 can take bus/audio interrupts inside FatFs. Reserve all scratch Y
     # for its stack; core 1 keeps its own scratch X scanout stack.
-    target_compile_definitions(pet_vga PRIVATE PICOVGA_PGA2350 PICO_STACK_SIZE=0x1000)
-    pico_set_program_version(pet_vga "A6-dev")
-    target_sources(pet_vga PRIVATE core/text_palette.c core/layers.c)
-    target_sources(pet_vga PRIVATE core/synth.c hardware/audio.c hardware/sd_spi.c)
+    target_compile_definitions(pet_vga PRIVATE PICO_STACK_SIZE=0x1000)
+    target_sources(pet_vga PRIVATE
+        hardware/board.c
+        hardware/bus.c
+        hardware/status_led.c
+        hardware/vga.c
+        hardware/audio.c
+        hardware/sd_spi.c
+        core/synth.c
+    )
     target_link_libraries(pet_vga hardware_spi)
     include(storage/storage.cmake)
     pico_add_linker_script_override_path(pet_vga "${CMAKE_CURRENT_SOURCE_DIR}/link"
         FILES section_copy_to_ram_rodata.incl)
+    if(PICO_BOARD STREQUAL "pimoroni_pga2350")
+        target_compile_definitions(pet_vga PRIVATE PICOVGA_PGA2350)
+    endif()
+
+    # Assemble the same GPIO constants that the C driver uses.
+    set(pin_header "${CMAKE_CURRENT_SOURCE_DIR}/boards/${PICO_BOARD}.h")
+    foreach(program vga bus_65c02)
+        set(source "${CMAKE_CURRENT_SOURCE_DIR}/${program}.pio")
+        set(output "${CMAKE_CURRENT_BINARY_DIR}/${program}.pio")
+        add_custom_command(OUTPUT "${output}"
+            COMMAND "${CMAKE_C_COMPILER}" -E -P -x c -imacros "${pin_header}" "${source}" -o "${output}"
+            DEPENDS "${source}" "${pin_header}" VERBATIM)
+        if(program STREQUAL "vga")
+            add_library(vga_pio INTERFACE)
+            pico_generate_pio_header(vga_pio "${output}")
+            target_link_libraries(pet_vga vga_pio)
+        else()
+            pico_generate_pio_header(pet_vga "${output}")
+        endif()
+    endforeach()
 endif()
 
-# Assemble the same GPIO constants that the C driver uses.
-set(pin_header "${CMAKE_CURRENT_SOURCE_DIR}/boards/${PICO_BOARD}.h")
-foreach(program vga bus_65c02)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/${program}.pio")
-    set(output "${CMAKE_CURRENT_BINARY_DIR}/${program}.pio")
-    add_custom_command(OUTPUT "${output}"
-        COMMAND "${CMAKE_C_COMPILER}" -E -P -x c -imacros "${pin_header}" "${source}" -o "${output}"
-        DEPENDS "${source}" "${pin_header}" VERBATIM)
-    if(program STREQUAL "vga")
-        add_library(vga_pio INTERFACE)
-        pico_generate_pio_header(vga_pio "${output}")
-        target_link_libraries(pet_vga vga_pio)
-    else()
-        pico_generate_pio_header(pet_vga "${output}")
-    endif()
-endforeach()
+pico_set_program_version(pet_vga "A6-dev")
 
 # Vypnuti UART i USB stdio
 pico_enable_stdio_uart(pet_vga 0)

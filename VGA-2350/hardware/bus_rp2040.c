@@ -14,6 +14,9 @@
 
 static int dma_read_address = -1;
 static int dma_read_data = -1;
+static uint8_t rx_stalls;
+
+uint8_t bus_rx_stalls(void) { return rx_stalls; }
 
 _Static_assert(
     sizeof(vga_hsync_program_instructions) / sizeof(uint16_t) +
@@ -123,6 +126,12 @@ void bus_core0_loop(void)
 
     while (true) {
         registers_poll_vram_dma_increment(dma_read_data);
+        uint32_t stalled = 1u << (PIO_FDEBUG_RXSTALL_LSB + SM_BUS_WRITE);
+        if (PIO_BUS_WRITE_BLOCK->fdebug & stalled) {
+            PIO_BUS_WRITE_BLOCK->fdebug = stalled;
+            if (rx_stalls < UINT8_MAX) ++rx_stalls;
+        }
+        registers_poll_graphics();
 
         if (!(PIO_BUS_WRITE_BLOCK->fstat &
               (1u << (PIO_FSTAT_RXEMPTY_LSB + SM_BUS_WRITE)))) {
@@ -151,6 +160,7 @@ void bus_core0_loop(void)
                     sprites_reset();
                     video_memory_reset_glyphs();
                     registers_reset();
+                    rx_stalls = 0;
                 }
             } else {
                 in_reset = false;

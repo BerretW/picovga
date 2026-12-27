@@ -15,25 +15,16 @@ typedef enum {
     REG_CURSOR_Y,
     REG_COLOR,
     REG_CONTROL,
-#ifdef PICOVGA_PGA2350
     REG_SPR_ID = 8, REG_SPR_X_LO, REG_SPR_X_HI, REG_SPR_Y,
     REG_SPR_VISIBLE, REG_SPR_APPLY_STATUS, REG_SPR_MAX_ID, REG_API_ID
-#endif
 } RegisterId;
 
-#ifdef PICOVGA_PGA2350
 #define TEXT_INDEX_MASK 0x0fu
-#else
-#define TEXT_INDEX_MASK 0x07u
-#endif
 
+/* Attribute: foreground in the low nibble, background in the high one. */
 static inline uint8_t text_attribute(uint8_t color, bool reverse)
 {
-#ifdef PICOVGA_PGA2350
     return reverse ? (uint8_t)((color << 4) | (color >> 4)) : color;
-#else
-    return (color & 0x77u) | (reverse ? 8u : 0u);
-#endif
 }
 
 typedef struct {
@@ -55,9 +46,9 @@ void registers_sync_cursor(void);
 void registers_set_status(uint32_t status);
 void registers_set_frame_status(uint16_t next_line);
 void registers_poll_vram_dma_increment(int dma_channel);
-#ifdef PICOVGA_PGA2350
 void registers_poll_graphics(void);
-#endif
+/* ESC $0E: show logical register 8-15 on REG_VRAM_DATA until VRAM address write. */
+void registers_open_window(uint8_t register_id);
 volatile uint32_t *registers_read_table(void);
 void registers_enable_pio_read_cache(void);
 void registers_advance_vram_read(void);

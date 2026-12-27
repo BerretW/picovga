@@ -5,8 +5,8 @@
 #include "video_memory.h"
 #include "text_palette.h"
 #include "layers.h"
+#include "registers.h"
 static SpriteState sprite_state;
-#ifdef PICOVGA_PGA2350
 #include "storage.h"
 #include "../hardware/audio.h"
 static uint8_t device_group;
@@ -20,11 +20,8 @@ static void dispatch_device(void)
     else
         storage_command(sprite_state.receiver_opcode, sprite_state.receiver_data, sprite_state.receiver_size);
 }
-#endif
 
-#ifdef PICOVGA_PGA2350
-// One byte per eight consecutive IDs. Core 0 owns all writes.
-static volatile uint8_t bands[(LOGICAL_HEIGHT + SPRITE_SIZE - 1) / SPRITE_SIZE][SPRITE_COUNT / 8];
+static SpriteBands bands;
 
 const volatile uint8_t *sprites_get_band(uint16_t y)
 {
@@ -38,16 +35,9 @@ __attribute__((noinline, noclone, optimize("Os")))
 static void mark_bands(uint8_t id, uint32_t config, bool present)
 {
     if (!(config & SPRITE_ENABLED)) return;
-    unsigned int y = (config >> SPRITE_Y_SHIFT) & 255u;
     unsigned int scale = (config & SPRITE_SCALE_Y_MASK) >> SPRITE_SCALE_Y_SHIFT;
     unsigned int height = scale == 1u ? 8u : scale == 2u ? 32u : 16u;
-    unsigned int last = y + height - 1u;
-    if (last >= LOGICAL_HEIGHT) last = LOGICAL_HEIGHT - 1u;
-    uint8_t bit = 1u << (id & 7u);
-    for (unsigned int i = y / SPRITE_SIZE; i <= last / SPRITE_SIZE; ++i) {
-        if (present) bands[i][id / 8] |= bit;
-        else bands[i][id / 8] &= (uint8_t)~bit;
-    }
+    sprite_bands_mark(bands, id, config, height, present);
 }
 
 uint8_t sprites_transform_status(void) { return transform_status; }
@@ -104,14 +94,12 @@ static bool sprites_overlap(uint8_t first, uint8_t second)
     }
     return false;
 }
-#endif
 
 static bool valid_sprite_id(unsigned int id)
 {
     return id < SPRITE_COUNT;
 }
 
-#ifdef PICOVGA_PGA2350
 enum { pixel_bits = 4, pixel_mask = 15 };
 static const uint32_t nibble_mask[16] = {
     0, 0x1000, 0x0100, 0x1100, 0x0010, 0x1010, 0x0110, 0x1110,
@@ -119,20 +107,6 @@ static const uint32_t nibble_mask[16] = {
 };
 #define COLOR_PAIR(left, right) \
     ((left) | ((right) << 4) | ((left) ? 0x0f00 : 0) | ((right) ? 0xf000 : 0))
-#else
-enum { pixel_bits = 3, pixel_mask = 7 };
-static const uint32_t nibble_mask[16] = {
-    0x000u, 0x200u, 0x040u, 0x240u,
-    0x008u, 0x208u, 0x048u, 0x248u,
-    0x001u, 0x201u, 0x041u, 0x241u,
-    0x009u, 0x209u, 0x049u, 0x249u
-};
-
-/* Two 3-bit pixels occupy bits 0-5; their transparency mask is in bits 6-11. */
-#define COLOR_PAIR(left, right) \
-    (((left) >= 1 && (left) <= 8 ? (left) - 1 + (7 << 6) : 0) | \
-     ((right) >= 1 && (right) <= 8 ? ((right) - 1) * 8 + (7 << 9) : 0))
-#endif
 #define COLOR_ROW(left) \
     COLOR_PAIR(left, 0), COLOR_PAIR(left, 1), COLOR_PAIR(left, 2), \
     COLOR_PAIR(left, 3), COLOR_PAIR(left, 4), COLOR_PAIR(left, 5), \
@@ -188,13 +162,9 @@ static void sprite_receive_bitmap_byte(uint8_t offset, uint8_t data)
 
 static void sprite_publish(uint8_t id, uint32_t config)
 {
-#ifdef PICOVGA_PGA2350
     mark_bands(id, sprite_state.config[id], false);
-#endif
     sprite_state.config[id] = config;
-#ifdef PICOVGA_PGA2350
     mark_bands(id, config, true);
-#endif
 }
 
 SpriteStatus sprites_move(uint8_t id, uint16_t x, uint8_t y, bool visible)
@@ -217,7 +187,15 @@ static void sprite_apply_packet(void)
         video_memory_define_glyph(id, &sprite_state.receiver_data[1]);
         return;
     }
-#ifdef PICOVGA_PGA2350
+    if (sprite_state.receiver_opcode == 0x0du) {
+        if (id >= REG_SPR_ID && id <= REG_API_ID)
+            registers_write(id, sprite_state.receiver_data[1]);
+        return;
+    }
+    if (sprite_state.receiver_opcode == 0x0eu) {
+        registers_open_window(id);
+        return;
+    }
     if (sprite_state.receiver_opcode == 0x0cu) {
         uint8_t other = sprite_state.receiver_data[1];
         collision_status = sprites_overlap(id, other) ? 1u : 0u;
@@ -252,7 +230,6 @@ static void sprite_apply_packet(void)
         text_palette_define(p[0], p[1], p[2], p[3]);
         return;
     }
-#endif
     if (sprite_state.receiver_opcode == 0x05u) {
         video_memory_restore_glyph(id);
         return;
@@ -271,14 +248,8 @@ static void sprite_apply_packet(void)
     config = (uint32_t)x |
              ((uint32_t)sprite_state.receiver_data[3] << SPRITE_Y_SHIFT) |
              (sprite_state.receiver_bank ? SPRITE_BANK : 0u);
-#ifdef PICOVGA_PGA2350
     config |= sprite_state.config[id] & (SPRITE_PALETTE_MASK | SPRITE_TRANSFORM_MASK);
-#endif
     if (sprite_state.receiver_opcode == 0x01u) {
-#ifndef PICOVGA_PGA2350
-        config |= (uint32_t)(sprite_state.receiver_data[4] & 0x07u) <<
-                  SPRITE_COLOR_SHIFT;
-#endif
         if (sprite_state.receiver_data[5u + SPRITE_MONO_BYTES] != 0u) {
             config |= SPRITE_ENABLED;
         }
@@ -301,7 +272,6 @@ bool graphics_receive_byte(uint8_t data)
             }
             return false;
         case SPRITE_RX_OPCODE:
-#ifdef PICOVGA_PGA2350
             if (data == 9 || data == 10) {
                 device_group = data;
                 sprite_state.receiver_state = SPRITE_RX_DEVICE_OP;
@@ -311,7 +281,6 @@ bool graphics_receive_byte(uint8_t data)
                 sprite_state.receiver_state=SPRITE_RX_LAYERS;
                 return true;
             }
-#endif
             if (data == 0x01u) {
                 sprite_state.receiver_size = SPRITE_MONO_BYTES + 6u;
             } else if (data == 0x02u) {
@@ -322,7 +291,6 @@ bool graphics_receive_byte(uint8_t data)
                 sprite_state.receiver_size = 1u + GLYPH_HEIGHT;
             } else if (data == 0x05u) {
                 sprite_state.receiver_size = 1u;
-#ifdef PICOVGA_PGA2350
             } else if (data == 0x06u) {
                 sprite_state.receiver_size = 4u;
             } else if (data == 0x07u) {
@@ -331,7 +299,10 @@ bool graphics_receive_byte(uint8_t data)
                 sprite_state.receiver_size = 4u;
             } else if (data == 0x0cu) {
                 sprite_state.receiver_size = 2u;
-#endif
+            } else if (data == 0x0du) {
+                sprite_state.receiver_size = 2u;
+            } else if (data == 0x0eu) {
+                sprite_state.receiver_size = 1u;
             } else {
                 sprite_state.receiver_state = SPRITE_RX_IDLE;
                 return true;
@@ -340,7 +311,6 @@ bool graphics_receive_byte(uint8_t data)
             sprite_state.receiver_offset = 0;
             sprite_state.receiver_state = SPRITE_RX_PAYLOAD;
             return true;
-#ifdef PICOVGA_PGA2350
         case SPRITE_RX_DEVICE_OP:
             sprite_state.receiver_opcode = data;
             sprite_state.receiver_state = SPRITE_RX_DEVICE_SIZE;
@@ -365,7 +335,6 @@ bool graphics_receive_byte(uint8_t data)
         case SPRITE_RX_LAYERS:
             if (layers_receive(data)) sprite_state.receiver_state=SPRITE_RX_IDLE;
             return true;
-#endif
         case SPRITE_RX_PAYLOAD:
             sprite_state.receiver_data[sprite_state.receiver_offset] = data;
             if (sprite_state.receiver_offset == 0u && valid_sprite_id(data)) {
@@ -388,14 +357,10 @@ bool graphics_receive_byte(uint8_t data)
 void sprites_reset(void)
 {
     sprite_state.receiver_state = SPRITE_RX_IDLE;
-#ifdef PICOVGA_PGA2350
     transform_status = 0u;
     collision_status = 0u;
-#endif
     for (unsigned int id = 0; id < SPRITE_COUNT; id++) {
-#ifdef PICOVGA_PGA2350
         mark_bands(id, sprite_state.config[id], false);
-#endif
         sprite_state.config[id] = 0u;
     }
 }

@@ -28,10 +28,9 @@ def load_program(name, board):
 
 
 class ReadMachine:
-    def __init__(self, latency, program="bus_read", board="olimex_rp2350_xxl"):
-        self.count = 16 if board == "pimoroni_pga2350" else 8
-        if self.count == 16 and program == "bus_read":
-            program = "bus_read16"
+    count = 16
+
+    def __init__(self, latency, program="bus_read16", board="olimex_rp2350_xxl"):
         self.instructions, self.labels = load_program(program, board)
         self.pc = self.labels["read_cycle"] if program == "bus_read16" else 0
         self.x = 0x20000100 // (self.count * 4)
@@ -46,10 +45,7 @@ class ReadMachine:
         self.requests = []
         self.driven = []
         self.irqs = set()
-        self.cache = [(0xFF00 | i) | ((0xFF00 | (i + 1)) << 16)
-                      for i in range(0, 8, 2)]
-        if self.count == 16:
-            self.cache = [int.from_bytes(bytes(range(i, i+4)), "big") for i in range(0, 16, 4)]
+        self.cache = [int.from_bytes(bytes(range(i, i+4)), "big") for i in range(0, 16, 4)]
         self.latency = latency
         self.tick = 0
         self.delay = 0
@@ -290,19 +286,13 @@ class BusReadTest(unittest.TestCase):
 
     def test_packed_registers_are_independent(self):
         machine = self.machine(latency=0)
-        if machine.count == 16:
-            machine.cache[1] = 0x040505A6
-        else:
-            machine.cache[3] = 0xFFA6FF05
+        machine.cache[1] = 0x040505A6
         machine.run(31, 0, address=6)
         machine.run(31, 1, address=6)
         machine.run(31, 0, address=7)
         machine.run(31, 1, address=7)
         machine.run(31, 0, address=6)
-        if machine.count == 16:
-            machine.cache[1] = 0x040512A6
-        else:
-            machine.cache[3] = 0xFFA6FF12
+        machine.cache[1] = 0x040512A6
         machine.run(31, 1, address=6)
         machine.run(10, 0, address=6)
         self.assertEqual(machine.driven,

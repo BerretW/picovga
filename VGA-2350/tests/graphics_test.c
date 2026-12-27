@@ -15,11 +15,12 @@
 static uint8_t test_color;
 static bool test_cursor;
 
-#ifdef PICOVGA_PGA2350
+#include "../core/layers.h"
 #include "../hardware/audio.h"
 #include "../core/storage.h"
 static uint8_t device, command, payload[255];
 static unsigned length, calls;
+static uint8_t written_register, written_value, window;
 static void record_device(uint8_t group, uint8_t op, const uint8_t *p, unsigned n)
 {
     device=group; command=op; length=n; ++calls;
@@ -27,7 +28,8 @@ static void record_device(uint8_t group, uint8_t op, const uint8_t *p, unsigned 
 }
 void audio_command(uint8_t op,const uint8_t *p,unsigned n) { record_device(9,op,p,n); }
 void storage_command(uint8_t op,const uint8_t *p,unsigned n) { record_device(10,op,p,n); }
-#endif
+void registers_write(uint8_t id, uint8_t value) { written_register=id; written_value=value; }
+void registers_open_window(uint8_t id) { window=id; }
 uint8_t registers_get_color(void) { return test_color; }
 uint8_t registers_get_control(void) { return test_cursor; }
 uint8_t registers_get_cursor_x(void) { return 0u; }
@@ -51,7 +53,20 @@ static void upload_color(uint8_t id, uint16_t x, uint8_t y,
     send(packet, sizeof(packet));
 }
 
-#ifdef PICOVGA_PGA2350
+static void test_register_window(void)
+{
+    const uint8_t write[] = {27, 13, REG_SPR_ID, 27};
+    const uint8_t outside[] = {27, 13, REG_CONTROL, 1};
+    const uint8_t open[] = {27, 14, REG_API_ID};
+    sprites_reset();
+    send(write, sizeof(write));
+    assert(written_register == REG_SPR_ID && written_value == 27);
+    send(outside, sizeof(outside));
+    assert(written_register == REG_SPR_ID);
+    send(open, sizeof(open));
+    assert(window == REG_API_ID && !graphics_receive_byte('A'));
+}
+
 static void test_device_dispatch(void)
 {
     const uint8_t sector[]={27,10,0x19,4,128,0,27,42};
@@ -68,7 +83,6 @@ static void test_device_dispatch(void)
     send(sector,5); sprites_reset();
     assert(!graphics_receive_byte('A') && calls==3);
 }
-#endif
 
 static void upload_mono(uint8_t id, uint16_t x, uint8_t y,
                         uint16_t bits, uint8_t color)
@@ -83,19 +97,21 @@ static void upload_mono(uint8_t id, uint16_t x, uint8_t y,
 
 static uint8_t pixel(const uint32_t *buffer, uint16_t x)
 {
-#ifdef PICOVGA_PGA2350
     return ((const uint8_t *)buffer)[x] & 15u;
-#else
-    return (uint8_t)((buffer[x / 8u] >> ((x % 8u) * 3u)) & 7u);
-#endif
 }
 
 static uint8_t color_index(uint8_t nibble, uint8_t background)
 {
-#ifdef PICOVGA_PGA2350
     return nibble ? nibble : background;
+}
+
+/* One DAC pixel from a packed DMA line. */
+static uint32_t sample(const uint32_t *words,unsigned x)
+{
+#ifdef PICOVGA_RP2040
+    return (words[x/8]>>(3*(x%8)))&7u;
 #else
-    return nibble >= 1 && nibble <= 8 ? nibble - 1 : background;
+    return (words[x/3]>>(9*(x%3)))&511u;
 #endif
 }
 
@@ -265,16 +281,25 @@ static void test_full_sprite_id_range(void)
     }
     renderer_render_scanline(0, buffer);
     for (unsigned int id = 0; id < 256; ++id) {
-        assert(pixel(buffer, id) == (id < SPRITE_COUNT ? 1u + id % 7u : 0u));
+        assert(pixel(buffer, id) == 1u + id % 7u);
     }
     const uint8_t move[] = {0x1B, 2, 255, 0, 0, 0, 1};
     send(move, sizeof(move));
     renderer_render_scanline(0, buffer);
-    assert(pixel(buffer, 0) == (SPRITE_COUNT == 256 ? 4u : 1u));
+    assert(pixel(buffer, 0) == 4u);
+
+    const uint8_t move_band[] = {0x1B, 2, 254, 0, 1, 16, 1};
+    send(move_band, sizeof(move_band));
+    renderer_render_scanline(0, buffer);
+    assert(pixel(buffer, 254) == 0u);
+    renderer_render_scanline(32, buffer);
+    assert(pixel(buffer, 256) == 3u);
+    sprites_reset();
+    renderer_render_scanline(32, buffer);
+    assert(pixel(buffer, 256) == 0u);
     assert(pixel(buffer, 255) == 0u);
 }
 
-#ifdef PICOVGA_PGA2350
 static void test_sprite_transform(void)
 {
     static const uint8_t sizes[] = {8, 16, 32};
@@ -474,9 +499,7 @@ static void test_band_membership(void)
     renderer_render_scanline(478, buffer);
     assert(pixel(buffer, 0) == 0);
 }
-#endif
 
-#ifdef PICOVGA_PGA2350
 static void test_text_palette(void)
 {
     uint16_t frame[PALETTE_COLORS] = {0};
@@ -511,12 +534,13 @@ static void test_text_palette(void)
     renderer_render_scanline(VGA_ACTIVE_TOP_BORDER, line);
     assert(pixel(line, 0) == 14 && pixel(line, 1) == 15);
     vga_pack_indices((uint8_t *)line, frame, dma);
-    assert((dma[0] & 511u) == old);
+    assert(sample(dma,0) == old);
     renderer_begin_frame(frame);
-    assert(frame[254] == (4u | (2u << 3) | (6u << 6)) && frame[255] == 511);
+    assert(frame[254] == vga_dac_color(1,2,3) && frame[255] == vga_dac_color(7,7,7));
     renderer_render_scanline(VGA_HEIGHT - VGA_ACTIVE_BOTTOM_BORDER - 1, line);
     vga_pack_indices((uint8_t *)line, frame, dma);
-    assert((dma[312/3] & 511u) == frame[254] && dma[VGA_LINE_WORDS-1] == (511u | (511u<<9)));
+    assert(sample(dma,312) == frame[254]);
+    assert(sample(dma,318) == frame[255] && sample(dma,319) == frame[255]);
     upload_mono(0, 0, 20, 0x8000, 6);
     renderer_render_scanline(VGA_ACTIVE_TOP_BORDER, line);
     assert(((uint8_t *)line)[0] == 6 && ((uint8_t *)line)[1] == 255);
@@ -530,10 +554,16 @@ static void test_text_palette(void)
     assert(text_attribute(0xfe, true) == 0xef);
     for (unsigned int rgb = 0; rgb < 512; ++rgb) {
         unsigned int r = rgb >> 6, g = (rgb >> 3) & 7, b = rgb & 7;
-        static const uint16_t wire[] = {0,4,2,6,1,5,3,7};
         text_palette_define(0, 0, (uint8_t)(g*16+b), (uint8_t)r);
         text_palette_snapshot(frame);
+#if defined(PICOVGA_RP2040)
+        assert(frame[0] == ((r>>2) | ((g>>2)<<1) | ((b>>2)<<2)));
+#elif defined(PICOVGA_PGA2350)
+        static const uint16_t wire[] = {0,4,2,6,1,5,3,7};
         assert(frame[0] == (wire[r] | (wire[g]<<3) | (wire[b]<<6)));
+#else
+        assert(frame[0] == (r | (g<<3) | (b<<6)));
+#endif
     }
     text_palette_reset();
     text_palette_snapshot(frame);
@@ -562,10 +592,10 @@ static void test_sprite_palettes(void)
     text_palette_define(4,15,0x00,0);
     vga_pack_indices((uint8_t *)line,colors,dma);
     uint32_t a = vga_dac_color(3,1,2), b = vga_dac_color(5,3,4);
-    assert(dma[0] == (a | (b << 9) | (b << 18)));
+    assert(sample(dma,0) == a && sample(dma,1) == b && sample(dma,2) == b);
     renderer_begin_frame(colors);
     vga_pack_indices((uint8_t *)line,colors,dma);
-    assert(dma[0] == a);
+    assert(sample(dma,0) == a && sample(dma,1) == 0 && sample(dma,2) == 0);
     select[3] = 16;
     send(select,sizeof(select));
     renderer_render_scanline(0,line);
@@ -582,11 +612,6 @@ static void seek(unsigned target,unsigned address)
 {
     uint8_t p[]={(uint8_t)target,(uint8_t)address,(uint8_t)(address>>8),(uint8_t)(address>>16)};
     gfx(3,p,sizeof(p));
-}
-
-static uint32_t sample(const uint32_t *words,unsigned x)
-{
-    return (words[x/3]>>(9*(x%3)))&511u;
 }
 
 static void test_layers(void)
@@ -606,16 +631,21 @@ static void test_layers(void)
     gfx(7,rect,10); assert(layers_response(1)==GFX_BUSY);
     while (layers_response(1)==GFX_BUSY) layers_step();
     gfx(6,point,6);
-    seek(0,153598); gfx(5,NULL,0); assert(layers_response(2)==0x23);
-    gfx(5,NULL,0); assert(layers_response(2)==1);
+    unsigned readback = vga_dac_rgb333(vga_dac_color(1,2,3));
+    seek(0,153598); gfx(5,NULL,0); assert(layers_response(2)==(readback & 255));
+    gfx(5,NULL,0); assert(layers_response(2)==(readback >> 8));
     gfx(5,NULL,0); assert(layers_response(1)==GFX_INVALID);
     layers_pack_lowres(&v,479,(uint8_t*)line,cov,colors,0,words);
-    assert(sample(words,318)==511 && sample(words,319)==vga_dac_color(1,2,3));
+    assert(sample(words,318)==vga_dac_color(7,7,7) && sample(words,319)==vga_dac_color(1,2,3));
     seek(0,153596);
     uint8_t bad[]={0,0,0x80,0};
     gfx(4,bad,4); assert(layers_response(1)==GFX_INVALID);
     gfx(5,NULL,0); assert(layers_response(2)==0x77);
 
+#ifdef PICOVGA_RP2040
+    setup[0]=2; gfx(0,setup,3); assert(layers_response(1)==GFX_INVALID);
+    setup[0]=1;
+#else
     // Bottom two physical rows have distinct RGB332 pixels, including x=639.
     setup[0]=2; gfx(0,setup,3); gfx(2,NULL,0); renderer_begin_frame(colors);
     v=renderer_view();
@@ -648,6 +678,7 @@ static void test_layers(void)
         assert(first[214]==0xabcdef && second[214]==0xabcdef);
         assert((first[213]>>9)==0 && (second[213]>>9)==0);
     }
+#endif
     // At the origin two map cells, two sprite groups, and the HUD overlap.
     uint8_t cell[]={1,2}, tile[32];
     memset(tile,0xde,sizeof(tile)); seek(3,32); gfx(4,tile,32);
@@ -716,7 +747,6 @@ static void test_layers(void)
     assert(layers_response(1)==GFX_OK && !graphics_receive_byte('A'));
     gfx(0,setup,3); gfx(2,NULL,0); assert(layers_frame().mode==1);
 }
-#endif
 
 int main(void)
 {
@@ -728,17 +758,14 @@ int main(void)
     test_sixteen_sprites_and_invalid_packet();
     test_glyph_upload_and_restore();
     test_full_sprite_id_range();
-#ifdef PICOVGA_PGA2350
     test_text_palette();
     test_sprite_palettes();
     test_sprite_transform();
     test_sprite_collision();
+    test_register_window();
     test_device_dispatch();
     test_layers();
-#endif
-#ifdef PICOVGA_PGA2350
     test_band_membership();
-#endif
     puts("Graphics tests passed");
     return 0;
 }

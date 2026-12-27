@@ -1,6 +1,10 @@
 # PicoVGA Architecture
 
-PicoVGA keeps hardware ownership separate from graphics logic:
+PicoVGA keeps hardware ownership separate from graphics logic. One source tree
+([VGA-2350](../VGA-2350/)) is built for RP2040 and RP2350; chip differences are
+confined to `hardware/` (`*_rp2040.c` on RP2040), the bitmap storage in
+`core/layers.c`, the pixel format in `graphics/vga_pixels.h` and
+`core/no_devices.c` (audio and SD stubs on RP2040).
 
 ```text
 65C02

@@ -34,46 +34,10 @@ diagnostic_enable:
     out pindirs, 8
 .wrap
 
-.program bus_read
-.fifo txget
-; IN base = /MEM_R, followed by /CS.
-; RX FIFO registers contain two packed 0xFFdd values per word.
-.wrap_target
-read_cycle:
-    wait 1 gpio PIN_MEM_R
-read_sample:
-    wait 0 gpio PIN_MEM_R
-    mov osr, pins
-    out y, 2
-    jmp !y, read_selected
-    jmp read_sample         ; /CS may settle after /MEM_R falls
-read_selected:
-    out null, ((PIN_A0 - PIN_MEM_R - 2) & 31)
-    out x, 1
-    out y, 2
-    mov osr, rxfifo[y]
-    jmp !x, read_output
-    out null, 16
-read_output:
-    out pins, 8
-    jmp pin, read_cycle
-    out pindirs, 8
-    wait 1 gpio PIN_MEM_R
-    mov osr, null
-    out pindirs, 8
-    jmp !x, read_cycle
-    jmp y--, read_odd_pair
-    jmp read_cycle
-read_odd_pair:
-    jmp !y, read_vram
-    jmp read_cycle
-read_vram:
-    irq 0
-.wrap
-
 .program bus_read16
 .fifo txget
 .origin 0
+; IN base = /MEM_R, followed by /CS.
 ; A0:A1 select an absolute entry 0..3. Bytes in each cache word are
 ; reversed so these fall-through shifts select registers 0,1,2,3.
     out null, 8

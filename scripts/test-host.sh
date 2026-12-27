@@ -12,15 +12,13 @@ run_test() {
   "build-host/$name"
   echo "PASS: $name"
 }
-run_test graphics-rp2040 VGA-2040/tests/graphics_test.c \
-  VGA-2040/core/sprites.c VGA-2040/core/video_memory.c VGA-2040/graphics/renderer.c
-run_test graphics-olimex VGA-2350/tests/graphics_test.c \
-  VGA-2350/core/sprites.c VGA-2350/core/video_memory.c \
-  VGA-2350/graphics/renderer.c VGA-2350/graphics/vga_pixels.c
-run_test graphics-pga2350 -DPICOVGA_PGA2350 VGA-2350/tests/graphics_test.c \
-  VGA-2350/core/sprites.c VGA-2350/core/video_memory.c \
-  VGA-2350/core/text_palette.c VGA-2350/core/layers.c \
-  VGA-2350/graphics/renderer.c VGA-2350/graphics/vga_pixels.c
+graphics_sources=(VGA-2350/tests/graphics_test.c
+  VGA-2350/core/sprites.c VGA-2350/core/video_memory.c
+  VGA-2350/core/text_palette.c VGA-2350/core/layers.c
+  VGA-2350/graphics/renderer.c VGA-2350/graphics/vga_pixels.c)
+run_test graphics-rp2040 -DPICOVGA_RP2040 "${graphics_sources[@]}"
+run_test graphics-olimex "${graphics_sources[@]}"
+run_test graphics-pga2350 -DPICOVGA_PGA2350 "${graphics_sources[@]}"
 run_test ports-olimex VGA-2350/tests/port_test.c VGA-2350/graphics/vga_pixels.c
 run_test ports-pga2350 -DPICOVGA_PGA2350 VGA-2350/tests/port_test.c VGA-2350/graphics/vga_pixels.c
 run_test ports-ignore-reset -DPICOVGA_IGNORE_BUS_RESET VGA-2350/tests/port_test.c VGA-2350/graphics/vga_pixels.c

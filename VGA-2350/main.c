@@ -24,14 +24,8 @@ int main(void)
     terminal_putchar(0xF8);
     for (unsigned int i = 0; i < TEXT_COLUMNS - 2u; ++i) terminal_putchar(0xF4);
     terminal_putchar(0xF9);
-#ifdef PICOVGA_PGA2350
     terminal_puts("\x1E" BOARD_NAME " / A6-DEV.\r\r");
-#else
-    terminal_puts("\x1E" BOARD_NAME " / VGA TEST.\r\r");
-#endif
-#ifdef PICOVGA_PGA2350
     terminal_puts("256 SPRITES.\r");
-#endif
 #ifdef PICOVGA_IGNORE_BUS_RESET
     terminal_puts("BUS RESET IGNORED.\r");
 #endif

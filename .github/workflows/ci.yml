@@ -51,10 +51,10 @@ jobs:
       matrix:
         include:
           - name: rp2040-zero
-            source: VGA-2040
+            source: VGA-2350
             board: waveshare_rp2040_zero
             target: pet_vga
-          - name: olimex-xxl
+          - name: olimex-v2
             source: VGA-2350
             board: olimex_rp2350_xxl
             target: pet_vga

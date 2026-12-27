@@ -59,13 +59,18 @@ bp_loop:
 
 .program vga_rgb
 ; out_base = GP26 (R=26, G=27, B=28), clkdiv = 10.0 @ 252 MHz (25.2 MHz)
-; 1 znak (8 px) = 1 word (24 bitu), 1 pixel = 2 takty -> 12.6 MHz (320 px na 640px VGA)
-; Pred startem ocekava v TX FIFO cislo 319 (320 pixelu)
-    pull block
-    mov isr, osr
-    out null, 24            ; vyprazdni OSR po nacteni konstanty 319, aby prvni pixel nacetl DMA data
+; Kazdy radek zacina hlavickou: bity 0..9 = 319, bity 10..23 != 0 znamena
+; "pred radkem pockej na konec VSYNC". Pak 40 slov po 8 pixelech (24 bitu).
+; 1 pixel = 2 takty -> 12.6 MHz (320 px na 640px VGA). Bez volneho mista:
+; hsync + rgb + bus_read presne zaplni 32 instrukci PIO0.
 .wrap_target
-    mov x, isr              ; X = 319
+    out x, 10
+    out y, 14
+    jmp !y line
+    wait 0 gpio 15          ; VSYNC
+    wait 1 gpio 15
+line:
+    irq clear 0             ; discard stale HSYNC if DMA delivered this header late
     wait 1 irq 0            ; WAIT s polaritou 1 priznak automaticky maze
 pixel_loop:
     out pins, 3             ; vypis 3 bity (R, G, B)

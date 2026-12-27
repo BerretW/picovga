@@ -62,12 +62,19 @@ kombinací)**.
 Každý audio kanál má RC dolní propust (1 kΩ a 10 nF) a oddělovací
 kondenzátor 10 µF před stereofonním jackem X3 (3,5 mm).
 
-## Rozdíl proti současnému firmwaru
+## Využití ve firmwaru
 
-[Profil Olimex v repozitáři](../../../VGA-2350/boards/olimex_rp2350_xxl.h)
-odpovídá staršímu zapojení: oběma směry používá GP16–GP23 a čeká
-`/RESET` na GP14. Pro V2 je nutná podpora odděleného výstupu, resetu na
-GP43 a `BUS_READY`. RGB333 a audio jsou vlastnosti desky; stávající
-profil Olimex zobrazuje osm barev a nepoužívá audio ani microSD.
+[Profil Olimex V2](../../../VGA-2350/boards/olimex_rp2350_xxl.h) sestavíte
+příkazem `.\build.bat olimex-v2`. Používá oddělené datové piny, `/MEM_W`
+na GP14 a reset na GP43. `BUS_READY` zůstává nízký při inicializaci
+a obsluze resetu; firmware jej povolí mimo čtecí impulz. Budič zároveň
+blokuje fyzický `/RESET` nezávisle na firmwaru.
+
+Firmware je stejný jako pro PGA2350: 16 registrů (A0–A3), RGB333,
+256 spritů, šest vrstev včetně bitmapy 640 × 480, stereo zvuk na GP44/GP46
+a microSD slot modulu na SPI1 (GP9 CS, GP10 SCK, GP11 MOSI, GP24 MISO).
+PSRAM ani IRQ6 firmware nepoužívá. Výsledky testů staršího prototypu se
+nevztahují na V2; nové zapojení ani zvuk a SD ještě nebyly ověřeny na
+sestavené kartě.
 
 [olimex]: https://www.olimex.com/Products/RaspberryPi/PICO/RP2350-PICO2-XXL/open-source-hardware

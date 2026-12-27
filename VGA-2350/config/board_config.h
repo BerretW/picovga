@@ -1,7 +1,11 @@
 #ifndef PICOVGA_CONFIG_BOARD_CONFIG_H
 #define PICOVGA_CONFIG_BOARD_CONFIG_H
 
-#ifdef PICOVGA_PGA2350
+#if defined(PICOVGA_RP2040)
+/* The Waveshare header also defines its clocks and PIO assignment. */
+#include "../boards/waveshare_rp2040_zero.h"
+#else
+#if defined(PICOVGA_PGA2350)
 #include "../boards/pimoroni_pga2350.h"
 #else
 #include "../boards/olimex_rp2350_xxl.h"
@@ -22,5 +26,6 @@
 #define SM_VGA_HSYNC 0
 #define SM_VGA_RGB 1
 #define SM_VGA_VSYNC 0
+#endif
 
 #endif

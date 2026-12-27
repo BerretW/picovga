@@ -1,13 +1,25 @@
 # PicoVGA: dokumentace firmwaru
 
-Toto je programátorská příručka ke sběrnicovému firmwaru pro 65C02:
-[VGA-2040](../VGA-2040/) (Waveshare) a [VGA-2350](../VGA-2350/)
-(Olimex PICO2-XXL a Pimoroni PGA2350). Osm registrů má stejné offsety;
-zapojení desek se liší. `$` označuje hexadecimální číslo.
+Toto je programátorská příručka ke sběrnicovému firmwaru pro 65C02. Jeden
+zdrojový strom [VGA-2350](../VGA-2350/) se sestavuje pro všechny tři desky:
+Waveshare RP2040-Zero, Olimex PICO2-XXL V2 a Pimoroni PGA2350. Příkazy,
+registry a API ID (`$A6`) jsou stejné; liší se zapojení, barevná hloubka
+a osazené periferie. `$` označuje hexadecimální číslo.
+
+| Vlastnost | RP2040-Zero | Olimex V2 | PGA2350 |
+|---|---|---|---|
+| Barvy na výstupu | 8 (RGB111) | 512 (RGB333) | 512 (RGB333) |
+| Sprity, palety, transformace, kolize | ID 0–255 | ID 0–255 | ID 0–255 |
+| Šest vrstev, tilemapy, dlaždice | ano | ano | ano |
+| Bitmapové režimy | 1 (320 × 240) | 1 a 2 (i 640 × 480) | 1 a 2 (i 640 × 480) |
+| Zvuk, SD karta | ne, příkazy vrací „nepodporováno“ | ano | ano |
+| Registry na sběrnici | 8; 8–15 přes [okno](#okno-registrů-815) | 16 | 16 |
+
+Jednotný firmware API `$A6` zatím nebyl ověřen na žádné desce.
 
 Pro ovladač začněte [mapou registrů](#adresování); pro grafické příkazy
-viz [formát paketů](#sprity). Na PGA2350 používejte `pet_vga.uf2` (256 spritů).
-Samostatný
+viz [formát paketů](#sprity). Do desky nahrávejte UF2 sestavené pro ni
+([build.bat](../build.bat)). Samostatný
 `pga2350_av_test.uf2` sběrnici neobsluhuje: jeho 512 barev a stereo tóny
 nejsou další režimy registru COLOR ani příkazy pro zvuk.
 
@@ -33,10 +45,11 @@ nejsou další režimy registru COLOR ani příkazy pro zvuk.
   GPIO na 4 mA **není proudová ochrana** proti kolizi. Před dlouhodobým
   provozem je nutné ověřit zapojení a časování na skutečném zařízení.
 - Firmware podporuje nahrávatelné znaky a sprity 16 × 16 v jednobarevném
-  i vícebarevném režimu: na PGA2350 256 ID, na ostatních profilech 16 ID.
-  Na prototypu byly ověřeny také sprity s paletami a A4 bitmapa a šest
-  vrstev s paralaxou. Počet ID nezaručuje časovou rezervu pro jejich
-  současné vykreslení.
+  i vícebarevném režimu, na všech deskách 256 ID.
+  Na prototypu PGA2350 byly ověřeny také sprity s paletami a A4 bitmapa
+  a šest vrstev s paralaxou. Počet ID nezaručuje časovou rezervu pro jejich
+  současné vykreslení; RP2040 v terminálovém režimu zvládne 26 spritů
+  na stejných řádcích, PGA2350 stabilně 38 (viz [Měření doby vykreslení](#měření-doby-vykreslení)).
 - Uživatel prohlásil ověřený firmware A5 pro PGA2350 za stabilní. Potvrdil
   funkční zvuk, vrstvy a SD; dlouhodobá spolehlivost a provoz při všech
   kombinacích zátěže ověřeny nejsou. Stabilní soubor je přesnou kopií
@@ -45,11 +58,24 @@ nejsou další režimy registru COLOR ani příkazy pro zvuk.
   spritů podle neprůhledných pixelů. Dosud nebyla ověřena na desce.
   HDMI není implementováno.
 
+### Změny oproti starším profilům RP2040-Zero a Olimex
+
+Programy psané pro dřívější firmware těchto desek je třeba upravit:
+
+- Atribut textu je `BBBBFFFF` (indexy palety 0–15), nikoli osmibarevné
+  bity 0–2 a 4–6.
+- Hodnoty 1–15 vícebarevného spritu jsou přímé indexy palety (dříve 1–8
+  znamenaly barvy 0–7).
+- Inverzi zapíná jen bit 1 registru CONTROL; samostatný příznak inverze
+  v CRAM (bit 3) neexistuje.
+- API ID je `$A6`.
+
 
 ## Hardware a piny
 
 Následující tabulka pinů a popis LED platí pro **RP2040-Zero**.
-Pro PGA2350 viz [mapa pinů nosné desky](HARDWARE_PROFILES.md#pimoroni-pga2350).
+Pro ostatní desky viz mapy pinů [PGA2350](HARDWARE_PROFILES.md#pimoroni-pga2350)
+a [Olimex V2](HARDWARE_PROFILES.md#olimex-pico2-xxl-v2).
 
 Signály označené `/` jsou aktivní v logické nule. Datové a řídicí signály
 na straně RP2040 musí mít odpovídající 3,3V úrovně; 5V sběrnici 65C02
@@ -115,10 +141,12 @@ ještě musí být ověřeny.
 
 ## Adresování
 
-Příklady předpokládají dekódování zařízení na `$C0F0`. Na PGA2350 vybírají
-A0–A3 jeden ze 16 registrů uvnitř `DEV_2`; A4 ani A5 nejsou součástí čísla
-registru. U ostatních profilů vybírají A0–A2 jen osm registrů. Mimo aktivní
-`/CS` zařízení neodpovídá. Hostitelský dekodér musí vybírat celé používané okno.
+Příklady předpokládají dekódování zařízení na `$C0F0`. Na PGA2350 a Olimex V2
+vybírají A0–A3 jeden ze 16 registrů (na PGA2350 uvnitř `DEV_2`); A4 ani A5
+nejsou součástí čísla registru. Na RP2040-Zero vybírají A0–A2 jen osm
+registrů; zbylých osm je dostupných přes [okno registrů](#okno-registrů-815).
+Mimo aktivní `/CS` zařízení neodpovídá. Hostitelský dekodér musí vybírat celé
+používané okno.
 
 `BA` je základ vybraný dekodérem hostitele (na PGA2350 signál `DEV_2`).
 Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne offsety.
@@ -131,10 +159,11 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+3` | `$C0F3` | MEM_DATA | Znak do VRAM (nastaví i atribut) nebo atribut do CRAM; posune adresu | Bajt vybrané buňky; následuje posun adresy |
 | `BA+4` | `$C0F4` | CURSOR_X | Sloupec 0–39; mimo rozsah beze změny | Aktuální sloupec |
 | `BA+5` | `$C0F5` | CURSOR_Y | Řádek 0–24; mimo rozsah beze změny | Aktuální řádek |
-| `BA+6` | `$C0F6` | COLOR | PGA2350: bity 0–3 = index textu, bity 4–7 = index pozadí; ostatní profily používají bity 0–2 a 4–6 | Uložený bajt barvy |
+| `BA+6` | `$C0F6` | COLOR | Bity 0–3 = index textu, bity 4–7 = index pozadí | Uložený bajt barvy |
 | `BA+7` | `$C0F7` | CONTROL | Bit 0 = kurzor, 1 = inverze, 2 = automatický LF po CR, 7 = vymazat | Uložené bity 0–6; bit 7 je vždy 0 |
 
-**Rozšíření standardního sběrnicového firmwaru PGA2350:**
+**Registry 8–15** (PGA2350 a Olimex V2 přímo; RP2040-Zero přes
+[okno registrů](#okno-registrů-815)):
 
 | Port | Příklad | Název | Zápis | Čtení |
 |---|---|---|---|---|
@@ -147,9 +176,9 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafiky, 2 = načtený bajt, 3 = čas rendereru. A5 přidává 4–6 = SD, 7 = audio, 8 = diagnostika sběrnice. A6 přidává 9–10 pro transformace spritů a 11 pro výsledek kolize. | Obsah vybrané banky; v bance 0 vždy 255 |
 | `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | `$A6` (166), `$A5` (165) nebo starší `$A4` (164), nikoli ID zvolené palety |
 
-Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Ve starém
-osmiregistrovém firmwaru může jít o alias CONTROL (bit 7 = 0), nikoli
-o bezpečné místo pro zkušební zápis. Na nedekódované adrese nelze podle
+Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Na desce s osmi
+registry (nebo starém osmiregistrovém firmwaru) jde o alias CONTROL
+(bit 7 = 0), nikoli o bezpečné místo pro zkušební zápis. Na nedekódované adrese nelze podle
 čtení otevřené sběrnice zařízení spolehlivě identifikovat.
 
 Příklad: `POKE BA+8,5` vybere sprite 5, `POKE BA+11,96` připraví nové Y
@@ -159,6 +188,34 @@ při chybě se žádný sprite nezmění. Neplatné ID zruší předchozí výb�
 pracovní pole vynuluje. Po resetu je vybráno ID 0. Čtení horních osmi portů
 nemá vedlejší účinky; zejména `BA+11` už není alias MEM_DATA.
 Pro zkoušku použijte [test šestnácti portů](../examples/pga2350-ports.bas).
+
+### Okno registrů 8–15
+
+Dva příkazy (zapisované do `BA+0`) zpřístupní registry 8–15 i na desce
+s osmi adresami. Fungují na všech deskách stejně.
+
+| Paket | Význam |
+|---|---|
+| `$1B,$0D,registr,hodnota` | Zapíše hodnotu do registru 8–15, stejně jako přímý zápis do portu |
+| `$1B,$0E,registr` | Otevře okno: čtení `BA+3` vrací obsah registru 8–15 |
+
+Dokud je okno otevřené, čtení `BA+3` neposouvá adresu a průběžně ukazuje
+aktuální hodnotu registru (i banky odpovědí). Okno zavře zápis do `BA+1`
+nebo `BA+2` a reset. Zápis do `BA+3` při otevřeném okně dál zapisuje do
+VRAM/CRAM. Neplatné číslo registru se ignoruje.
+
+Příklad: ověření API ID a přečtení banky 1 na RP2040-Zero:
+
+```basic
+10 BA=49392
+20 POKE BA,27:POKE BA,14:POKE BA,15:PRINT PEEK(BA+3):REM 166
+30 POKE BA,27:POKE BA,13:POKE BA,14:POKE BA,1:REM RESPONSE_BANK=1
+40 POKE BA,27:POKE BA,14:POKE BA,14:PRINT PEEK(BA+3)
+50 POKE BA+1,0:REM CLOSE WINDOW
+```
+
+BASIC ukázky pro PGA2350, které používají `BA+8` až `BA+15`, je na
+RP2040-Zero nutné přepsat na tyto pakety.
 
 **První zápis a čtení bez kurzoru** (BASIC; při jiné bázi změňte řádek 10):
 
@@ -246,37 +303,22 @@ textové oblasti. Změna kurzoru nemění obsah paměti.
 
 ### `$C0F6`: aktuální barvy
 
-Na PGA2350 API `$A3` se používají **všechny bity** (`BBBBFFFF`); viz níže.
-Následující rozložení a pravidla pro osm přímých barev platí pro ostatní profily.
+Všechny bity jsou indexy do [textové palety](#textové-palety):
 
 ```text
-bit  7    6 5 4    3    2 1 0
-     -    pozadí   -    text
+hodnota = index_textu + 16 × index_pozadí
 ```
 
-```text
-hodnota = barva_textu + 16 × barva_pozadí
-```
-
-| Číslo | Bity 2–0 (BGR) | Zamýšlená barva |
-|---:|:---:|---|
-| 0 | 000 | černá |
-| 1 | 001 | červená |
-| 2 | 010 | zelená |
-| 3 | 011 | žlutá |
-| 4 | 100 | modrá |
-| 5 | 101 | purpurová |
-| 6 | 110 | tyrkysová |
-| 7 | 111 | bílá |
-
-Na RP2040-Zero nejnižší bit ovládá GP26, prostřední GP27 a nejvyšší GP28. Výsledné fyzické
-barvy závisejí na kabeláži. Hodnota `67` (`$43`) znamená podle firmwaru žlutý
+Výchozí indexy 0–7 jsou černá, červená, zelená, žlutá, modrá, purpurová,
+tyrkysová a bílá, indexy 8–15 stupně šedi. Na RP2040-Zero se každá složka
+zaokrouhlí na jeden bit (0–3 vypnuto, 4–7 zapnuto), takže šedé 8–11 jsou
+černé a 12–15 bílé. Na RP2040-Zero ovládá červenou GP26, zelenou GP27 a modrou
+GP28; výsledné barvy závisejí na kabeláži. Hodnota `67` (`$43`) znamená žlutý
 text na modrém pozadí.
 
-Registr uchovává i ostatní zapsané bity, ale pro tvorbu barevného atributu se
-používají jen bity 0–2 a 4–6. Inverze se řídí bitem 1 registru `$C0F7`;
-bit 3 registru `$C0F6` ji nezapíná. Změna barvy se vztahuje na nové znaky,
-nikoli zpětně na stávající buňky. Zároveň mění barvu horního a dolního okraje.
+Inverze se řídí bitem 1 registru `$C0F7`. Změna barvy se vztahuje na nové
+znaky, nikoli zpětně na stávající buňky. Zároveň mění barvu horního a dolního
+okraje.
 
 ### `$C0F7`: řízení
 
@@ -292,9 +334,9 @@ Zápis `$80` pouze vymaže obrazovku a zachová řídicí registr. Jiné hodnoty
 s nastaveným bitem 7 nejprve vymažou obrazovku a následně nastaví bity 0–6.
 Například zápis `$85` vymaže obrazovku a nastaví řízení na `$05`.
 
-Na PGA2350 se při zápisu inverzního znaku uloží atribut s prohozenými
-indexy; na ostatních profilech se do atributu uloží příznak inverze. Blikající kurzor
-dočasně invertuje buňku na pozici kurzoru při vykreslování.
+Při zápisu inverzního znaku se uloží atribut s prohozenými indexy popředí
+a pozadí. Blikající kurzor indexy buňky na pozici kurzoru prohodí jen při
+vykreslování.
 
 ### Reset
 
@@ -307,31 +349,23 @@ v programové smyčce; není garantována jako okamžitá při trvalé zátěži
 
 ## VRAM a CRAM
 
-Každá paměť má 1000 bajtů. VRAM obsahuje kód znaku, CRAM atribut. Na PGA2350
-je CRAM `BBBBFFFF`, bez samostatného bitu inverze. Následující schéma
-a příklad s `$1F` platí jen pro starší profily:
-
-```text
-bit 7     6 5 4     3       2 1 0
-    -     pozadí    inverze text
-```
-
-Bit 7 se při vykreslování nepoužívá. Přímý zápis do CRAM umožňuje upravit
-barvu i inverzi již existujícího znaku. Například `$17` je bílý text na
-červeném pozadí; `$1F` přidává inverzi.
+Každá paměť má 1000 bajtů. VRAM obsahuje kód znaku, CRAM atribut
+`BBBBFFFF` (bez samostatného bitu inverze). Přímý zápis do CRAM umožňuje
+změnit barvu již existujícího znaku. Například `$17` je bílý text na červeném
+pozadí a `$71` červený na bílém.
 
 Vymazání obrazovky vyplní VRAM mezerami, CRAM aktuálními barvami **bez
 inverze** a nastaví kurzor na `0,0`. Při scrollování se první řádek odstraní,
 ostatní řádky VRAM i CRAM se přesunou o řádek nahoru a poslední se vyplní
 mezerami v aktuálních barvách bez inverze.
 
-### Textové palety PGA2350
+### Textové palety
 
-Standardní PGA2350 (od API `$A3`) používá pro text, vlastní znaky, kurzor,
-pozadí, okraj i sprity tutéž tabulku. Výjimka pro přímé barvy se týká pouze
-bitmapové vrstvy L0 (od API `$A4`). K dispozici je
-16 nezávislých palet × 16 položek. Každá položka může být libovolná z 512
-barev RGB333. Text v jednom snímku používá jednu paletu (max. 16 různých
+Firmware na všech deskách používá pro text, vlastní znaky, kurzor, pozadí,
+okraj i sprity tutéž tabulku. Výjimka pro přímé barvy se týká pouze bitmapové
+vrstvy L0. K dispozici je 16 nezávislých palet × 16 položek v kódu RGB333.
+RP2040-Zero zobrazí z 512 barev jen 8 (zaokrouhlení popsané
+[výše](#c0f6-aktuální-barvy)). Text v jednom snímku používá jednu paletu (max. 16 různých
 barev textu včetně pozadí), nikoli všech 512 současně.
 
 - `COLOR` i CRAM: `atribut = 16 × index_pozadí + index_popředí`, oba indexy
@@ -358,7 +392,7 @@ barev textu včetně pozadí), nikoli všech 512 současně.
 
 #### Výchozí barvy po restartu VGA
 
-![Výchozí palety PGA2350: indexy 0–7 jsou černá, červená, zelená, žlutá, modrá, purpurová, azurová a bílá; indexy 8–15 tvoří osm stupňů šedi od černé po bílou.](./pga2350-paleta-reset.svg)
+![Výchozí palety: indexy 0–7 jsou černá, červená, zelená, žlutá, modrá, purpurová, azurová a bílá; indexy 8–15 tvoří osm stupňů šedi od černé po bílou.](./pga2350-paleta-reset.svg)
 
 Index patří do atributu `COLOR` nebo CRAM; hodnota `$0RGB` je barva dané
 položky. Například index 9 odpovídá tmavě šedé `$0111`. Indexy 0 a 8
@@ -373,14 +407,19 @@ Další vstup změní jen index 0 na červenou (včetně okraje). Poslední vstu
 vrátí původní paletu. [Test portů](../examples/pga2350-ports.bas) nyní
 podporuje API 163 až 166; úspěšný průchod vypíše `PASS: 16 PORTS, MAX ID` a 255.
 
-## Zvuk a SD (PGA2350, API A5 a A6)
+## Zvuk a SD (PGA2350 a Olimex V2)
 
-Tato část platí pro **sběrnicový firmware PGA2350 API `$A5`** (165) a `$A6`
-(166), nikoli
-pro stabilní A4 ani pro samostatný AV test. Ověřte `PRINT PEEK(49407)`:
+Tato část platí pro **PGA2350** (API `$A5` a `$A6`) a **Olimex V2** (`$A6`),
+nikoli pro stabilní A4 ani pro samostatný AV test. Ověřte `PRINT PEEK(49407)`:
 při výchozím `BA=49392` musí vrátit 165 nebo 166. Jinou adresu nastavte podle
-dekodéru hostitele. Karta není nutná pro start,
-obraz ani zvuk.
+dekodéru hostitele. Karta není nutná pro start, obraz ani zvuk. Olimex V2 je
+zatím neověřený na desce.
+
+**RP2040-Zero** nemá audio výstup ani slot SD. Stejné pakety přijme, ale
+zvukový příkaz nastaví v bance 7 stav 4 (nepodporováno) a příkaz úložiště
+v bance 4 fázi ERROR a v bance 5 chybu 9 (nepodporováno). Příkaz ACK vrátí
+úložiště do klidu; reset vymaže stav zvuku. Banky se čtou přes
+[okno registrů](#okno-registrů-815).
 
 Na prototypu uživatel potvrdil funkční zvuk a vytvoření souboru SD testem.
 Není tím prokázána kompatibilita všech karet, dlouhodobá spolehlivost ani
@@ -396,22 +435,22 @@ Rychlá navigace: [zapojení](#zapojení-a-bezpečnost) ·
 
 ### Zapojení a bezpečnost
 
-| Signál PGA2350 | Funkce |
-|---|---|
-| GP30, GP31 | PWM levý a pravý zvukový kanál |
-| GP34 | SPI0 SCK karty |
-| GP35 | SPI0 TX → MOSI/DI karty |
-| GP32 | SPI0 RX ← MISO/DO karty |
-| GP33 | CS karty, aktivní v nule |
-| GND | Společná zem podle schématu nosné desky |
+| Funkce | PGA2350 | Olimex V2 |
+|---|---|---|
+| PWM zvuk levý, pravý | GP30, GP31 | GP44, GP46 |
+| SCK karty | GP34 (SPI0) | GP10 (SPI1) |
+| TX → MOSI/DI karty | GP35 | GP11 |
+| RX ← MISO/DO karty | GP32 | GP24 |
+| CS karty, aktivní v nule | GP33 | GP9 |
 
-Použijte [schéma nosné desky](../PCB/P65_Board/PGA2350/carrier-schematic.png) a
-[mapu pinů](HARDWARE_PROFILES.md#pimoroni-pga2350). SD karta i její
+Použijte [schéma nosné desky PGA2350](../PCB/P65_Board/PGA2350/carrier-schematic.png),
+[podklady Olimex V2](../PCB/P65_Board/Olimex-2350-XXL/README.md) a
+[mapy pinů](HARDWARE_PROFILES.md). SD karta i její
 signály musí pracovat s **3,3 V**; použijte externí pull-up CS. Firmware
 nemá vstup detekce karty ani ochrany proti zápisu. Před výměnou kartu
 softwarově uvolněte nebo odpojte svazek.
 
-GP30 a GP31 jsou **PWM výstupy**, nikoli přímo výstupy pro reproduktor či
+Zvukové piny jsou **PWM výstupy**, nikoli přímo výstupy pro reproduktor či
 sluchátka. Připojte je přes odpovídající výstupní obvod podle schématu
 k vhodnému zesilovači; nezačínejte s vysokou hlasitostí. Výsledný analogový
 signál závisí na skutečném zapojení, filtrování a zesilovači.
@@ -882,7 +921,18 @@ s lowres; přepnutí obsah úmyslně nepřevádí.
 Další implementační podrobnosti a hostitelské testy SD jsou v anglickém
 [PGA2350 SD programming guide](PGA2350-SD.md).
 
-## Bitmapa a šest vrstev (PGA2350, API A4)
+## Bitmapa a šest vrstev
+
+Platí pro všechny desky (API `$A4` a novější). Na RP2040-Zero:
+
+- podporovány jsou jen režimy 0 (terminál) a 1 (320 × 240); režim 2
+  (640 × 480) vrátí stav 2 (neplatný příkaz);
+- bitmapa ukládá 8 barev, takže zpětné čtení vrací kanály zaokrouhlené na
+  0 nebo 7; formát bajtů i velikost (153 600) se nemění;
+- registry `BA+14` (banky 1–3) se čtou a zapisují přes
+  [okno](#okno-registrů-815);
+- v terminálovém režimu je stabilních 26 spritů na stejných řádcích
+  (27 už ne); časová rezerva režimu vrstev nebyla změřena.
 
 Po resetu se zobrazí původní terminál se sprity **nad textem**. Grafiku zapněte
 explicitně. Pořadí odspodu (součet bitů určuje viditelnost):
@@ -1043,11 +1093,9 @@ aktivní část snímku, v mikrosekundách (strop 255). Rozpočet dvojice je asi
 
 ## Sprity
 
-Standardní firmware PGA2350 má 256 nezávislých spritů 16 × 16 (ID 0–255).
-Ostatní profily používají stejné pakety pro 16 spritů (ID 0–15).
-Na PGA2350 s API `$A3`–`$A6` přečtěte (od `$A4` v bance 0)
-nejvyšší platné ID z `BA+14`. 256 ID není záruka, že lze při 60 Hz
-vykreslit 256 spritů na stejném řádku. [Test mřížky a překryvu](../examples/sprites256.bas)
+Všechny tři desky mají 256 nezávislých spritů 16 × 16 (ID 0–255).
+Nejvyšší platné ID vrací `BA+14` v bance 0. 256 ID není záruka, že lze při
+60 Hz vykreslit 256 spritů na stejném řádku. [Test mřížky a překryvu](../examples/sprites256.bas)
 ověřuje tyto dva případy odděleně. Rozhraní podporuje původní
 jednobarevný formát i nativní vícebarevný formát s průhledností. Souřadnice
 jsou v rozlišení 320 × 240 a jeden pixel sprite se na VGA zobrazí jako
@@ -1067,10 +1115,10 @@ vymazání obrazovky příjem neukončí. Pro obnovení lze použít `/RESET`.
 Neznámý opcode se spolu s úvodním ESC spotřebuje a přijímač se vrátí do
 klidového stavu.
 
-Příkaz sprite s ID mimo rozsah nahrané varianty, `X_HI` větším než 1, souřadnicí `X`
+Příkaz sprite s `X_HI` větším než 1, souřadnicí `X`
 mimo `0–319` nebo `Y` mimo `0–239` se po přijetí celého paketu ignoruje bez
-chybového hlášení, a to i při požadavku na skrytí. Barva jednobarevného sprite
-na PGA2350 určuje dolní čtveřice bitů (index 0–15); jinde dolní tři bity.
+chybového hlášení, a to i při požadavku na skrytí. Barvu jednobarevného sprite
+určuje dolní čtveřice bitů (index 0–15).
 
 **Přehled pro ovladač:** každý řádek je jeden paket; všechny bajty včetně
 `$1B` zapisujte postupně na **stejnou adresu `BA+0`**. Nenechte výpis textu
@@ -1082,9 +1130,11 @@ hodnota zobrazuje. Vymazání textové obrazovky sprity neskryje.
 | Nahrát jednobarevný sprite | `$1B,$01,ID,X_LO,X_HI,Y,COLOR,bitmapa[32],EN` | 40 |
 | Přesunout / skrýt beze změny bitmapy | `$1B,$02,ID,X_LO,X_HI,Y,EN` | 7 |
 | Nahrát vícebarevný sprite | `$1B,$03,ID,X_LO,X_HI,Y,bitmapa[128],EN` | 135 |
-| Vybrat paletu spritu (jen PGA2350) | `$1B,$07,ID,paleta` | 4 |
-| Změnit velikost a zrcadlení (jen vývojový PGA2350) | `$1B,$0B,ID,šířka,výška,příznaky` | 6 |
-| Dotaz na kolizi dvou spritů (jen vývojový PGA2350) | `$1B,$0C,ID_A,ID_B` | 4 |
+| Vybrat paletu spritu | `$1B,$07,ID,paleta` | 4 |
+| Změnit velikost a zrcadlení | `$1B,$0B,ID,šířka,výška,příznaky` | 6 |
+| Dotaz na kolizi dvou spritů | `$1B,$0C,ID_A,ID_B` | 4 |
+| Zapsat registr 8–15 | `$1B,$0D,registr,hodnota` | 4 |
+| Otevřít okno registru 8–15 | `$1B,$0E,registr` | 3 |
 | Nahradit znak 8 × 8 | `$1B,$04,kód,bitmapa[8]` | 11 |
 | Obnovit původní znak | `$1B,$05,kód` | 3 |
 
@@ -1106,11 +1156,12 @@ Demo vyžaduje A6, přepíše dlaždice 1–4, mapu BG0 a sprity 0–3. Přípra
 mapy v BASICu může trvat; po dokončení animace se vrátí do terminálového režimu.
 Při předčasném přerušení může být pro návrat do výchozího stavu potřeba reset.
 
-### Velikost a zrcadlení — vývojový firmware PGA2350
+### Velikost a zrcadlení spritů
 
-Tato funkce **není součástí stabilního UF2 A5**. Vývojová verze A6 vrací
-API ID 166 a v bance 9 identifikátor podpory. Než odešlete nový příkaz,
-ověřte obojí:
+Tato funkce **není součástí stabilního UF2 A5**. Vývojová verze A6 (všechny
+tři desky) vrací API ID 166 a v bance 9 identifikátor podpory. Než odešlete
+nový příkaz, ověřte obojí (BASIC pro desky se 16 registry; na RP2040-Zero
+čtěte a zapisujte registry 14 a 15 přes [okno](#okno-registrů-815)):
 
 ```basic
 10 BA=49392:IF PEEK(BA+15)<>166 THEN 100
@@ -1165,7 +1216,7 @@ výřez se musí přesunout na odpovídající roh. Například zadejte postupn�
 vpravo nahoře. Test zobrazuje povolené hodnoty i zadané nastavení. Pro ukončení
 zadejte šířku 0. Vývojovou verzi zatím nepovažujte za hardwarově ověřenou.
 
-### Dotaz na kolizi spritů — vývojový firmware PGA2350
+### Dotaz na kolizi spritů
 
 Paket `$1B,$0C,ID_A,ID_B` jednorázově porovná masky dvou spritů. Výsledek
 čtěte z banky `11`: **0** znamená bez průniku a **1** průnik. Po čtení vraťte
@@ -1214,7 +1265,7 @@ označených hexadecimálně `0` až `F`. Menu ovládáte čísly v BASICu:
 - **0 – konec:** program skončí a nechá výsledek na VGA. Reset vrátí výchozí palety.
 
 Například `$1B,$02,$FF,$2C,$01,$60,$01` přesune již nahraný sprite 255
-na `(300,96)` a zobrazí jej. Tento příklad vyžaduje variantu s 256 ID.
+na `(300,96)` a zobrazí jej.
 Pro skrytí pošlete tentýž paket s posledním bajtem `$00`.
 
 Nahrání bitmapy a zobrazení sprite:
@@ -1223,10 +1274,10 @@ Nahrání bitmapy a zobrazení sprite:
 | -------: | ---------------------------- | --------------------------------------------------- |
 |        1 | `$1B`                      | Začátek příkazu                                 |
 |        2 | `1`                        | Nahrát bitmapu a atributy                          |
-|        3 | `ID`                      | Číslo sprite podle varianty firmwaru |
+|        3 | `ID`                      | Číslo sprite 0–255 |
 |     4–5 | `X_LO`, `X_HI`           | X souřadnice `X_LO + 256 × X_HI`, rozsah 0–319 |
 |        6 | `Y`                        | Y souřadnice, rozsah 0–239                        |
-|        7 | `0–15` (PGA2350), jinde `0–7` | Index barvy pro nastavené bity; nulové bity jsou průhledné |
+|        7 | `0–15` | Index barvy pro nastavené bity; nulové bity jsou průhledné |
 |    8–39 | 32 bajtů                    | Bitmapa po řádcích, dva bajty na řádek         |
 |       40 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite                            |
 
@@ -1241,18 +1292,18 @@ Vícebarevná bitmapa se nahrává příkazem `$1B,3`:
 |---:|---|---|
 | 1 | `$1B` | Začátek příkazu |
 | 2 | `3` | Nahrát vícebarevnou bitmapu |
-| 3 | `ID` | Číslo sprite podle varianty firmwaru |
+| 3 | `ID` | Číslo sprite 0–255 |
 | 4–5 | `X_LO`, `X_HI` | X souřadnice `X_LO + 256 × X_HI` |
 | 6 | `Y` | Y souřadnice |
 | 7–134 | 128 bajtů | 4 bity na pixel, po řádcích |
 | 135 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite |
 
 Každý bajt obsahuje dva pixely: levý v horním nibblu, pravý v dolním. Index
-`0` je průhledný. **Na PGA2350 od API `$A3` jsou hodnoty 1–15 přímo
-indexy ve zvolené paletě spritu** (bez odečítání jedničky). Při migraci
-z `$A2` tedy zkontrolujte vícebarevné bitmapy: hodnota 8 již neznamená
-bílou a hodnoty 9–15 již nejsou průhledné. Na ostatních profilech hodnoty
-1–8 nadále vybírají hardwarové barvy 0–7 a hodnoty 9–15 jsou průhledné.
+`0` je průhledný. **Hodnoty 1–15 jsou přímo indexy ve zvolené paletě
+spritu** (bez odečítání jedničky) na všech deskách. Při migraci ze starších
+firmwarů (PGA2350 `$A2`, původní RP2040-Zero a Olimex) zkontrolujte
+vícebarevné bitmapy: hodnota 8 již neznamená bílou a hodnoty 9–15 již nejsou
+průhledné.
 Vícebarevný formát používá 128 bajtů na bitmapu; pro staré programy zůstává
 jednobarevný příkaz `1` beze změny.
 
@@ -1262,7 +1313,7 @@ Příkaz pro přesun nebo skrytí již nahraného sprite zachová bitmapu i jej�
 | -------: | ---------------------------- | ---------------------------------------------- |
 |        1 | `$1B`                      | Začátek příkazu                            |
 |        2 | `2`                        | Změnit pozici / viditelnost                   |
-|        3 | `ID`                      | Číslo sprite podle varianty firmwaru |
+|        3 | `ID`                      | Číslo sprite 0–255 |
 |     4–5 | `X_LO`, `X_HI`           | X souřadnice ve stejném formátu jako výše |
 |        6 | `Y`                        | Y souřadnice                                  |
 |        7 | `0` nebo nenulová hodnota | Skrýt / zobrazit sprite                       |
@@ -1310,19 +1361,30 @@ vlastní znak s kódem 1 a zapíší jej do buňky `X=20`, `Y=12` přes VRAM.
 Zápis znaku přes terminál by kód 1 místo zobrazení ignoroval.
 
 V terminálovém režimu tvoří textová plocha jednu mřížku 40 × 25 buněk,
-každou se dvěma barvami. PGA2350 od A4 navíc poskytuje dvě samostatné
+každou se dvěma barvami. Šestivrstevný režim navíc poskytuje dvě samostatné
 posuvné dlaždicové mapy v šestivrstevném režimu. Kolize spritu s dlaždicí
 (například hráče se zdí) řeší hra podle průchodnosti polí mapy. Dotaz A6
 testuje pouze dvojici spritů.
 
 ### Měření doby vykreslení
 
-Počet 16 je softwarový limit, nikoli ověřená záruka 60 Hz. Pro měření lze
+Na RP2040-Zero se v testu překryvu začal při 20 spritech na stejných
+řádcích rozpadat obraz (původní sestavení A6). Aktualizovaný scanout při
+pozdním příchodu dat čeká na další vodorovnou synchronizaci, místo aby
+začal kreslit uprostřed řádku. S touto opravou je na RP2040-Zero
+v terminálovém režimu stabilních 26 spritů 8×8 na stejných řádcích,
+od 27 se obraz kazí. Na PGA2350 (stejný test, sestavení A6) je stabilních
+38 spritů na stejných řádcích, od 39 se obraz kazí. Limit platí pro současné vykreslení, ne pro
+počet ID (všech 256 ID zůstává dostupných). Desky používají odlišný
+scanout (RP2040 RGB111, RP2350 RGB333), takže rozdíl nelze přičítat pouze
+výkonu čipu. Olimex V2 a režim vrstev zatím změřeny nebyly.
+
+Počet 16 v testu Galaxian není ověřená záruka 60 Hz. Pro měření lze
 v samostatném diagnostickém sestavení nastavit volný GPIO, například:
 
 ```bat
-cmake -S VGA-2040 -B build-VGA-2040-waveshare_rp2040_zero -DPICOVGA_RENDER_PROFILE_PIN=17
-cmake --build build-VGA-2040-waveshare_rp2040_zero
+cmake -S VGA-2350 -B build-VGA-2350-waveshare_rp2040_zero -DPICO_BOARD=waveshare_rp2040_zero -DPICOVGA_RENDER_PROFILE_PIN=17
+cmake --build build-VGA-2350-waveshare_rp2040_zero
 ```
 
 Použijte stejnou konfiguraci SDK a překladače jako při běžném sestavení.
@@ -1404,7 +1466,7 @@ $7x  p  q  r  s  t  u  v  w  x  y  z  {  |  }  ~  blok
 Sloupec „řádky“ uvádí přesný obraz znaku jako osm hexadecimálních bajtů shora
 dolů. V každém bajtu je bit 7 vlevo, bit 0 vpravo; 1 znamená barvu textu,
 0 barvu pozadí. Při inverzi se jejich význam obrátí. Názvy jsou orientační;
-vždy rozhoduje bitmapa ve [font8x8.h](../VGA-2040/font8x8.h). HL/HP/DL/DP znamená
+vždy rozhoduje bitmapa ve [font8x8.h](../VGA-2350/font8x8.h). HL/HP/DL/DP znamená
 horní levý / horní pravý / dolní levý / dolní pravý.
 
 | Hex | Dec | Řádky bitmapy | Popis |
@@ -1598,28 +1660,35 @@ V PowerShellu v kořenovém adresáři projektu:
 .\build.bat
 ```
 
-Zvolte `2` nebo `V` a potvrďte Enterem. Výsledkem je
-`build-VGA-2040-waveshare_rp2040_zero\pet_vga.uf2`. Pokud SDK, překladač nebo
-nástroje máte jinde, upravte cesty ve skriptu.
+Pro RP2040-Zero zvolte `2` nebo `V`, případně spusťte
+`.\build.bat rp2040-zero`. Pojmenovaný výstup je
+`build-VGA-2350-waveshare_rp2040_zero\picovga-rp2040-zero.uf2`.
+Volba `.\build.bat pga2350` sestaví Pimoroni PGA2350, `.\build.bat olimex-v2`
+Olimex V2 a `.\build.bat all` všechny tři VGA profily.
+Pokud SDK nebo překladač máte jinde, upravte cesty ve skriptu.
 
 Pro nahrání připojte desku v režimu BOOTSEL a zkopírujte soubor UF2 na
-zobrazený disk RP2040. Po restartu by se měl objevit úvodní text.
+zobrazený disk. Po restartu by se měl objevit úvodní text.
 
 ## Přehled zdrojů
 
+Všechny desky používají tentýž strom. Soubory `*_rp2040` se překládají jen
+pro RP2040, ostatní varianty v `hardware/` jen pro RP2350.
+
 | Soubor | Obsah |
 |---|---|
-| [main.c](../VGA-2040/main.c) | Inicializace a spuštění obou jader |
-| [registers.c](../VGA-2040/core/registers.c) | Registry a stav video paměti |
-| [terminal.c](../VGA-2040/core/terminal.c) | Terminálové a řídicí kódy |
-| [video_memory.c](../VGA-2040/core/video_memory.c) | VRAM, CRAM a nahrávatelné znaky |
-| [sprites.c](../VGA-2040/core/sprites.c) | Příjem grafických příkazů a data spritů |
-| [renderer.c](../VGA-2040/graphics/renderer.c) | Sestavení řádku textu a spritů |
-| [vga.c](../VGA-2040/hardware/vga.c) | VGA PIO a DMA, volitelné měření rendereru |
-| [bus.c](../VGA-2040/hardware/bus.c) | Inicializace a obsluha sběrnice, reset |
-| [status_led.c](../VGA-2040/hardware/status_led.c) | PWM a DMA stavové LED |
-| [font8x8.h](../VGA-2040/font8x8.h) | Bitmapy ASCII a grafických znaků |
-| [vga.pio](../VGA-2040/vga.pio) | VGA synchronizace a výstup RGB |
-| [bus_65c02.pio](../VGA-2040/bus_65c02.pio) | PIO programy pro čtení a zápis sběrnice |
-| [CMakeLists.txt](../VGA-2040/CMakeLists.txt) | Sestavení VGA firmwaru |
+| [main.c](../VGA-2350/main.c) | Inicializace a spuštění obou jader |
+| [registers.c](../VGA-2350/core/registers.c) | Registry, banky odpovědí, okno registrů a stav video paměti |
+| [terminal.c](../VGA-2350/core/terminal.c) | Terminálové a řídicí kódy |
+| [video_memory.c](../VGA-2350/core/video_memory.c) | VRAM, CRAM a nahrávatelné znaky |
+| [text_palette.c](../VGA-2350/core/text_palette.c) | 16 palet po 16 položkách |
+| [sprites.c](../VGA-2350/core/sprites.c) | Příjem grafických příkazů a data spritů |
+| [layers.c](../VGA-2350/core/layers.c) | Vrstvy, tilemapy a bitmapa |
+| [no_devices.c](../VGA-2350/core/no_devices.c) | Odpovědi „nepodporováno“ za zvuk a SD na RP2040 |
+| [renderer.c](../VGA-2350/graphics/renderer.c) | Sestavení řádku textu, vrstev a spritů |
+| [hardware/](../VGA-2350/hardware/) | VGA, sběrnice, audio a LED pro jednotlivé čipy |
+| [storage/](../VGA-2350/storage/) | SD karta a FatFs (RP2350) |
+| [boards/](../VGA-2350/boards/) | Piny a parametry desek |
+| [font8x8.h](../VGA-2350/font8x8.h) | Bitmapy ASCII a grafických znaků |
+| [CMakeLists.txt](../VGA-2350/CMakeLists.txt) | Sestavení VGA firmwaru |
 | [build.bat](../build.bat) | Výběr a sestavení projektů VGA, busmon nebo ACIA |

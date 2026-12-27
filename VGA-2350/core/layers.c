@@ -11,15 +11,28 @@ static critical_section_t lock;
 #define LEAVE() ((void)0)
 #endif
 
+#ifdef PICOVGA_RP2040
+// Two 3-bit DAC colors per byte; there is no SRAM or DAC for the RGB332 mode.
+static volatile uint8_t bitmap[320 * 240 / 2];
+static inline uint16_t lo_get(unsigned i) { return (bitmap[i / 2] >> ((i & 1) * 4)) & 7u; }
+static inline void lo_set(unsigned i, uint16_t color)
+{
+    unsigned shift = (i & 1) * 4;
+    bitmap[i / 2] = (uint8_t)((bitmap[i / 2] & ~(15u << shift)) | (color << shift));
+}
+#else
 // The two bitmap formats alias the same SRAM; RGB333 is stored in DAC order.
 static union {
     volatile uint8_t hi[640 * 480];
     volatile uint16_t lo[320 * 240];
 } bitmap;
+static uint16_t rgb332[256];
+static inline uint16_t lo_get(unsigned i) { return bitmap.lo[i] & 511u; }
+static inline void lo_set(unsigned i, uint16_t color) { bitmap.lo[i] = color; }
+#endif
 static volatile uint16_t maps[2][64 * 64];
 // Four left-to-right indices per word, one per byte, expanded at upload time.
 static volatile uint32_t tiles[256 * 16];
-static uint16_t rgb332[256];
 static LayerView staged, published;
 static uint32_t cursor;
 static uint8_t target, status, result;
@@ -57,9 +70,11 @@ void layers_init(void)
 #if PICO_ON_DEVICE
     critical_section_init(&lock);
 #endif
+#ifndef PICOVGA_RP2040
     static const uint8_t blue[4] = {0, 2, 5, 7};
     for (unsigned i = 0; i < 256; i++)
         rgb332[i] = vga_dac_color(i >> 5, (i >> 2) & 7, blue[i & 3]);
+#endif
     layers_reset();
 }
 
@@ -101,9 +116,11 @@ static bool write_block(const uint8_t *p, unsigned n)
             uint32_t pair = (p[i] >> 4) | ((p[i] & 15u) << 8);
             tiles[a / 2] = (tiles[a / 2] & ~(0xffffu << shift)) | (pair << shift);
         }
+#ifndef PICOVGA_RP2040
     } else if (target == 0 && staged.mode == LAYER_RGB332) {
         for (unsigned i = 0; i < n; i++)
             bitmap.hi[cursor + i] = p[i];
+#endif
     } else {
         if ((cursor | n) & 1)
             return false;
@@ -114,7 +131,7 @@ static bool write_block(const uint8_t *p, unsigned n)
             if (target)
                 maps[target - 1][(cursor + i) / 2] = le16(p + i);
             else
-                bitmap.lo[(cursor + i) / 2] = rgb(p + i);
+                lo_set((cursor + i) / 2, rgb(p + i));
         }
     }
     cursor += n;
@@ -127,7 +144,7 @@ static bool execute(unsigned op, const uint8_t *p, unsigned n)
         return false;
     switch (op) {
     case 0: // Stage output mode, visibility and overlay policy.
-        if (n != 3 || p[0] > 2 || p[1] > 63 || p[2] > 1)
+        if (n != 3 || p[0] > LAYER_MODE_MAX || p[1] > 63 || p[2] > 1)
             return false;
         staged.mode = p[0];
         staged.mask = p[1];
@@ -166,13 +183,13 @@ static bool execute(unsigned op, const uint8_t *p, unsigned n)
             unsigned pair = tiles[cursor / 2] >> ((cursor & 1) * 16);
             result = ((pair & 15u) << 4) | ((pair >> 8) & 15u);
         }
+#ifndef PICOVGA_RP2040
         else if (!target && staged.mode == LAYER_RGB332)
             result = bitmap.hi[cursor];
+#endif
         else {
-            unsigned v = target ? maps[target - 1][cursor / 2] : bitmap.lo[cursor / 2];
-            if (!target)
-                v = (vga_dac_channel(v & 7) << 8) | (vga_dac_channel((v >> 3) & 7) << 4) |
-                    vga_dac_channel((v >> 6) & 7);
+            unsigned v = target ? maps[target - 1][cursor / 2]
+                                : vga_dac_rgb333(lo_get(cursor / 2));
             result = (uint8_t)(v >> ((cursor & 1) * 8));
         }
         cursor++;
@@ -190,10 +207,12 @@ static bool execute(unsigned op, const uint8_t *p, unsigned n)
             return false;
         uint16_t c = staged.mode == LAYER_RGB332 ? p[header] : rgb(p + header);
         if (op == 6) {
+#ifndef PICOVGA_RP2040
             if (staged.mode == LAYER_RGB332)
                 bitmap.hi[y * 640 + x] = (uint8_t)c;
             else
-                bitmap.lo[y * 320 + x] = c;
+#endif
+                lo_set(y * 320 + x, c);
         } else {
             fill.x = x;
             fill.y = y;
@@ -244,12 +263,14 @@ void layers_step(void)
     if (n > 16)
         n = 16;
     unsigned pos = fill.y * width() + fill.x + fill.dx;
+#ifndef PICOVGA_RP2040
     if (staged.mode == LAYER_RGB332)
         for (unsigned i = 0; i < n; i++)
             bitmap.hi[pos + i] = (uint8_t)fill.color;
     else
+#endif
         for (unsigned i = 0; i < n; i++)
-            bitmap.lo[pos + i] = fill.color;
+            lo_set(pos + i, fill.color);
     fill.dx += n;
     if (fill.dx == fill.width) {
         fill.dx = 0;
@@ -299,11 +320,25 @@ void layers_draw_bg(unsigned bg, unsigned y, const LayerView *v, uint8_t *idx, u
     }
 }
 
-static inline uint32_t lo_pixel(unsigned x, const volatile uint16_t *l, const uint8_t *idx,
+static inline uint32_t lo_pixel(unsigned x, int row, const uint8_t *idx,
                                 const uint8_t *cov, const uint16_t *colors, uint16_t backdrop)
 {
-    return cov[x] ? colors[idx[x]] : l ? (l[x] & 511u) : backdrop;
+    return cov[x] ? colors[idx[x]] : row >= 0 ? lo_get((unsigned)row + x) : backdrop;
 }
+
+#ifdef PICOVGA_RP2040
+void layers_pack_lowres(const LayerView *v, unsigned y, const uint8_t *idx, const uint8_t *cov,
+                        const uint16_t *colors, uint16_t backdrop, uint32_t *out)
+{
+    int row = (v->mask & 1) ? (int)(y / 2) * 320 : -1;
+    for (unsigned x = 0; x < 320; x += 8) {
+        uint32_t word = 0;
+        for (unsigned i = 0; i < 8; ++i)
+            word |= lo_pixel(x + i, row, idx, cov, colors, backdrop) << (3 * i);
+        *out++ = word;
+    }
+}
+#else
 
 static inline void hi_pair_rows(unsigned x, const volatile uint8_t *h, const uint8_t *idx,
                                 const uint8_t *cov, const uint16_t *colors, uint16_t backdrop,
@@ -347,13 +382,14 @@ void layers_pack_hires_pair(const LayerView *v, unsigned y, const uint8_t *idx,
 void layers_pack_lowres(const LayerView *v, unsigned y, const uint8_t *idx, const uint8_t *cov,
                         const uint16_t *colors, uint16_t backdrop, uint32_t *out)
 {
-    const volatile uint16_t *l = (v->mask & 1) ? bitmap.lo + (y / 2) * 320 : NULL;
+    int row = (v->mask & 1) ? (int)(y / 2) * 320 : -1;
     unsigned x = 0;
     for (; x + 2 < 320; x += 3) {
-        *out++ = lo_pixel(x,l,idx,cov,colors,backdrop) |
-                 (lo_pixel(x+1,l,idx,cov,colors,backdrop) << 9) |
-                 (lo_pixel(x+2,l,idx,cov,colors,backdrop) << 18);
+        *out++ = lo_pixel(x,row,idx,cov,colors,backdrop) |
+                 (lo_pixel(x+1,row,idx,cov,colors,backdrop) << 9) |
+                 (lo_pixel(x+2,row,idx,cov,colors,backdrop) << 18);
     }
-    *out = lo_pixel(x,l,idx,cov,colors,backdrop) |
-           (lo_pixel(x+1,l,idx,cov,colors,backdrop) << 9);
+    *out = lo_pixel(x,row,idx,cov,colors,backdrop) |
+           (lo_pixel(x+1,row,idx,cov,colors,backdrop) << 9);
 }
+#endif

@@ -10,7 +10,6 @@
 #include "hardware/pio.h"
 #include "bus_65c02.pio.h"
 #include "bus_sample.h"
-#ifdef PICOVGA_PGA2350
 #include "../core/storage.h"
 #include "hardware/irq.h"
 static uint8_t rx_stalls;
@@ -19,10 +18,10 @@ static volatile bool reset_pulse;
 #endif
 
 uint8_t bus_rx_stalls(void) { return rx_stalls; }
-#endif
 
 _Static_assert(PIN_CS == PIN_MEM_R + 1 && PIN_D7 == PIN_D0 + 7 &&
                PIN_A5 == PIN_A0 + 5, "Unexpected PIO bus layout");
+_Static_assert(PIN_D_OUT0 + 7 < 32, "Read outputs must fit the bus PIO GPIO window");
 
 static uint write_offset;
 #if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
@@ -97,12 +96,14 @@ static void diagnostic_poll(void)
 
 static void diagnostic_observe_sample(uint32_t raw)
 {
-    const uint32_t mask = (1u << BUS_RAW_MEM_R_BIT) |
-                          (1u << BUS_RAW_CS_BIT) |
-                          (1u << BUS_RAW_RESET_BIT) |
-                          (1u << BUS_RAW_PHI2_BIT);
-    const uint32_t read = (1u << BUS_RAW_RESET_BIT) |
-                          (1u << BUS_RAW_PHI2_BIT);
+    uint32_t mask = (1u << BUS_RAW_MEM_R_BIT) |
+                    (1u << BUS_RAW_CS_BIT) |
+                    (1u << BUS_RAW_PHI2_BIT);
+    uint32_t read = 1u << BUS_RAW_PHI2_BIT;
+#ifdef BUS_RAW_RESET_BIT
+    mask |= 1u << BUS_RAW_RESET_BIT;
+    read |= 1u << BUS_RAW_RESET_BIT;
+#endif
     if ((raw & mask) == read) {
 #ifdef PICOVGA_READ_DIAGNOSTIC
         video_memory_set_character(DIAGNOSTIC_ROW + 18u, '1');
@@ -116,11 +117,6 @@ static void diagnostic_observe_sample(uint32_t raw)
 _Static_assert(sizeof(bus_read16_program_instructions) / sizeof(uint16_t) +
                sizeof(bus_write_program_instructions) / sizeof(uint16_t) <= PIO_INSTRUCTION_COUNT,
                "16-port bus programs exceed instruction memory");
-_Static_assert(
-    sizeof(bus_read_program_instructions) / sizeof(uint16_t) +
-    sizeof(bus_write_program_instructions) / sizeof(uint16_t) <=
-    PIO_INSTRUCTION_COUNT,
-    "Bus PIO programs exceed instruction memory");
 _Static_assert(
     sizeof(bus_read_diagnostic_program_instructions) / sizeof(uint16_t) +
     sizeof(bus_write_program_instructions) / sizeof(uint16_t) <=
@@ -141,13 +137,10 @@ static void init_read(void)
 #elif defined(PICOVGA_DMA_DIAGNOSTIC)
     uint offset = pio_add_program(PIO_BUS_READ_BLOCK, &bus_read_dma_diagnostic_program);
     pio_sm_config config = bus_read_dma_diagnostic_program_get_default_config(offset);
-#elif defined(PICOVGA_PGA2350)
+#else
     uint offset = pio_add_program(PIO_BUS_READ_BLOCK, &bus_read16_program);
     pio_sm_config config = bus_read16_program_get_default_config(offset);
     entry = bus_read16_wrap_target;
-#else
-    uint offset = pio_add_program(PIO_BUS_READ_BLOCK, &bus_read_program);
-    pio_sm_config config = bus_read_program_get_default_config(offset);
 #endif
 #ifdef PICOVGA_DMA_DIAGNOSTIC
     sm_config_set_in_pins(&config, PIN_A0);
@@ -157,7 +150,7 @@ static void init_read(void)
 #if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
     sm_config_set_in_shift(&config, false, true, 32);
 #endif
-    sm_config_set_out_pins(&config, PIN_D0, 8);
+    sm_config_set_out_pins(&config, PIN_D_OUT0, 8);
     sm_config_set_out_shift(&config, true, false, 32);
 #ifdef PICOVGA_READ_DIAGNOSTIC
     sm_config_set_jmp_pin(&config, PIN_PHI2);
@@ -166,7 +159,7 @@ static void init_read(void)
 #endif
     sm_config_set_mov_status(&config, STATUS_TX_LESSTHAN, 1);
     if (pio_sm_set_consecutive_pindirs(PIO_BUS_READ_BLOCK, SM_BUS_READ,
-                                        PIN_D0, 8, false) != PICO_OK ||
+                                        PIN_D_OUT0, 8, false) != PICO_OK ||
         pio_sm_init(PIO_BUS_READ_BLOCK, SM_BUS_READ, offset + entry, &config) != PICO_OK) {
         panic("Failed to initialize bus read PIO");
     }
@@ -239,16 +232,17 @@ static void bus_service(void)
 #ifndef PICOVGA_IGNORE_BUS_RESET
     static bool in_reset;
 #endif
+#ifdef PIN_BUS_READY
+    static bool bus_ready;
+#endif
 
     for (unsigned batch = 0; batch < 8; ++batch) {
-#ifdef PICOVGA_PGA2350
         uint32_t stalled = 1u << (PIO_FDEBUG_RXSTALL_LSB + SM_BUS_WRITE);
         if (PIO_BUS_WRITE_BLOCK->fdebug & stalled) {
             PIO_BUS_WRITE_BLOCK->fdebug = stalled;
             if (rx_stalls < UINT8_MAX) ++rx_stalls;
         }
         registers_poll_graphics();
-#endif
 #if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
         diagnostic_poll();
 #endif
@@ -262,23 +256,23 @@ static void bus_service(void)
 #endif
 #ifndef PICOVGA_IGNORE_BUS_RESET
         bool reset = !gpio_get(PIN_RESET);
-#ifdef PICOVGA_PGA2350
         if (reset_pulse) {
             reset_pulse = false;
             reset = true;
         }
-#endif
         if (reset) {
             if (!in_reset) {
                 in_reset = true;
+#ifdef PIN_BUS_READY
+                gpio_put(PIN_BUS_READY, false);
+                bus_ready = false;
+#endif
                 pio_sm_set_enabled(PIO_BUS_WRITE_BLOCK, SM_BUS_WRITE, false);
                 pio_sm_clear_fifos(PIO_BUS_WRITE_BLOCK, SM_BUS_WRITE);
                 sprites_reset();
                 video_memory_reset_glyphs();
                 registers_reset();
-#ifdef PICOVGA_PGA2350
                 rx_stalls = 0;
-#endif
             }
             return;
         } else if (in_reset) {
@@ -287,6 +281,13 @@ static void bus_service(void)
             pio_sm_exec(PIO_BUS_WRITE_BLOCK, SM_BUS_WRITE,
                         pio_encode_jmp(write_offset));
             pio_sm_set_enabled(PIO_BUS_WRITE_BLOCK, SM_BUS_WRITE, true);
+        }
+#endif
+
+#ifdef PIN_BUS_READY
+        if (!bus_ready && gpio_get(PIN_MEM_R)) {
+            gpio_put(PIN_BUS_READY, true);
+            bus_ready = true;
         }
 #endif
 
@@ -310,7 +311,6 @@ static void bus_service(void)
     }
 }
 
-#ifdef PICOVGA_PGA2350
 #ifndef PICOVGA_IGNORE_BUS_RESET
 static void reset_edge(uint gpio, uint32_t events)
 {
@@ -319,11 +319,9 @@ static void reset_edge(uint gpio, uint32_t events)
     irq_set_pending(PIO0_IRQ_0);
 }
 #endif
-#endif
 
 void bus_core0_loop(void)
 {
-#ifdef PICOVGA_PGA2350
     // The preemptible foreground owns all FatFs/SPI operations. Only this
     // IRQ consumes bus transactions, including while the card is busy.
     irq_set_exclusive_handler(PIO0_IRQ_0, bus_service);
@@ -341,7 +339,4 @@ void bus_core0_loop(void)
         irq_set_pending(PIO0_IRQ_0);
         storage_poll();
     }
-#else
-    while (true) bus_service();
-#endif
 }

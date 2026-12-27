@@ -1,6 +1,6 @@
 # PGA2350 SD programming guide (API `$A5` and `$A6`)
 
-SPI0 uses GP34 SCK, GP35 MOSI, GP32 MISO and GP33 software CS. Use **3.3 V only** and an external CS pull-up. No card-detect or write-protect input. Boot does not probe. Removal/replacement cannot be detected reliably until the next probe or failed I/O: **unmount or release before swapping cards**. The firmware can remove files but cannot format, rename, or create or remove directories. Never use RAW writes on a card with valuable data.
+PGA2350: SPI0 uses GP34 SCK, GP35 MOSI, GP32 MISO and GP33 software CS. Olimex PICO2-XXL V2 offers the same API on its microSD slot: SPI1, GP10 SCK, GP11 MOSI, GP24 MISO, GP9 CS (not yet verified on hardware). RP2040-Zero has no SD support and answers with ERROR phase and error 9. Use **3.3 V only** and an external CS pull-up. No card-detect or write-protect input. Boot does not probe. Removal/replacement cannot be detected reliably until the next probe or failed I/O: **unmount or release before swapping cards**. The firmware can remove files but cannot format, rename, or create or remove directories. Never use RAW writes on a card with valuable data.
 
 ## Mailbox
 

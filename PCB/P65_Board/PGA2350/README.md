@@ -66,6 +66,6 @@ větve USB a P65 přímo spojí, bez oddělení diodou.
 ## Využití ve firmwaru
 
 [Profil PGA2350](../../../docs/HARDWARE_PROFILES.md#pimoroni-pga2350)
-používá A0–A3 pro 16 registrů, RGB333 pro obraz a GP30/GP31 pro stereo
-PWM. Palety, text, bitmapy a sprity jsou funkce firmwaru. Podpora SD
-ve firmwaru neznamená, že je slot osazený na této nosné kartě.
+používá A0–A3 pro 16 registrů, RGB333 pro obraz, GP30/GP31 pro stereo
+PWM a SPI0 pro SD. Ostatní funkce jsou stejné jako na dalších deskách.
+Podpora SD ve firmwaru neznamená, že je slot osazený na této nosné kartě.

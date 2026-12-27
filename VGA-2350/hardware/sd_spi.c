@@ -11,39 +11,35 @@ static void select_card(bool selected);
 static uint8_t exchange(uint8_t tx);
 static uint32_t now_us(void);
 #else
-#ifndef PICOVGA_PGA2350
-#error "SD SPI0 pins are reserved for VGA on the Olimex board"
-#endif
+#include "../config/board_config.h"
 #include "hardware/gpio.h"
 #include "hardware/spi.h"
 #include "pico/time.h"
 
-enum { PIN_RX = 32, PIN_CS_SD = 33, PIN_SCK = 34, PIN_TX = 35 };
-
 static void init_pins(void)
 {
-    gpio_pull_up(PIN_CS_SD);
-    gpio_init(PIN_CS_SD);
-    gpio_put(PIN_CS_SD, true);
-    gpio_set_dir(PIN_CS_SD, GPIO_OUT);
-    spi_init(spi0, 400000); /* 8-bit, mode 0, MSB first */
-    gpio_pull_up(PIN_RX);
-    gpio_set_function(PIN_RX, GPIO_FUNC_SPI);
-    gpio_set_function(PIN_TX, GPIO_FUNC_SPI);
-    gpio_set_function(PIN_SCK, GPIO_FUNC_SPI);
+    gpio_pull_up(PIN_SD_CS);
+    gpio_init(PIN_SD_CS);
+    gpio_put(PIN_SD_CS, true);
+    gpio_set_dir(PIN_SD_CS, GPIO_OUT);
+    spi_init(SD_SPI, 400000); /* 8-bit, mode 0, MSB first */
+    gpio_pull_up(PIN_SD_RX);
+    gpio_set_function(PIN_SD_RX, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SD_TX, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SD_SCK, GPIO_FUNC_SPI);
     busy_wait_us_32(1000); /* supply settling, CS high */
 }
 
 static void select_card(bool selected)
 {
-    gpio_put(PIN_CS_SD, !selected);
+    gpio_put(PIN_SD_CS, !selected);
 }
 
 static uint8_t exchange(uint8_t tx)
 {
     /* The master clocks one fixed-length frame independent of card presence. */
     uint8_t rx;
-    spi_write_read_blocking(spi0, &tx, &rx, 1);
+    spi_write_read_blocking(SD_SPI, &tx, &rx, 1);
     return rx;
 }
 
