@@ -869,7 +869,11 @@ projeví až dalším PROBE nebo neúspěšným I/O.
 
 ### SD: BASIC test a kontrola na zařízení
 
-[SD test](../examples/pga2350-sd.bas) zjistí kapacitu, přečte sektor 0
+[SD test](../examples/pga2350-sd.bas) vyžaduje firmware RP2350 se
+[synchronizací na `$C0FF`](PGA2350-SD.md#ordered-reads-on-rp2350). Volba
+`2` ověří 100 čtení 629bajtového souboru bez zápisu na kartu: zadává se
+cesta a očekávaný 16bitový součet bajtů (např. `$DEC8`, ve výpisu
+`-8504`). Volba `1` zjistí kapacitu, přečte sektor 0
 bez zápisu a vypíše položky kořenového adresáře jako `[FILE]` a `[DIR]`.
 Výpis nepřechází do podadresářů; znaky mimo tisknutelné ASCII zobrazuje
 jako `?`. Po 15 položkách lze výpis pokračovat volbou `1` nebo ukončit
@@ -884,7 +888,7 @@ Potvrzení `1` na otázku `DELETE /PGADEMO.TXT?` soubor **nevratně smaže**;
 jiná odpověď akci zruší. Přepis je smazání a nové vytvoření, **není
 atomický**: chyba nebo výpadek mohou zanechat soubor smazaný či neúplný.
 Zálohujte data a používejte testovací kartu. Stejnojmenný adresář test
-nesmaže. K mazání a přepisu je nutný A5 firmware s REMOVE nebo A6.
+nesmaže.
 
 Po vytvoření test provede SYNC, CLOSE a UNMOUNT, svazek znovu připojí a
 obsah porovná. Očekávaný výsledek je `SYNC, REMOUNT AND READBACK OK`;
