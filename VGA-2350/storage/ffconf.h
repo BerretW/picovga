@@ -12,7 +12,11 @@
 #define FF_USE_FORWARD 0
 #define FF_USE_STRFUNC 0
 #define FF_CODE_PAGE 437
-#define FF_USE_LFN 0
+#define FF_USE_LFN 2
+#define FF_MAX_LFN 255
+#define FF_LFN_UNICODE 0
+#define FF_LFN_BUF 255
+#define FF_SFN_BUF 12
 #define FF_FS_RPATH 0
 #define FF_VOLUMES 1
 #define FF_STR_VOLUME_ID 0

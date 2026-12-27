@@ -157,7 +157,7 @@ static bool path_valid(Request *q)
         } else {
             if (!(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z') &&
                 !(c >= '0' && c <= '9') && !(c && strchr("_-$~!#%&'()@^`{}", c))) return false;
-            if (dotted ? ++ext > 3 : ++base > 8) return false;
+            if (dotted ? ++ext > 3 : ++base > 12) return false;
         }
     }
     return base && (!dotted || ext);
@@ -171,13 +171,27 @@ static bool covered(unsigned n)
     return true;
 }
 
+static bool portable_name(const char *name)
+{
+    Request q = {0};
+    size_t n = strlen(name);
+    if (!n || n > 16) return false;
+    q.n = (uint8_t)(n+1);
+    q.p[0] = '/';
+    memcpy(q.p+1, name, n);
+    return path_valid(&q);
+}
+
 static void entry(const FILINFO *info)
 {
     block[0] = info->fattrib;
     put32(block + 1, info->fsize);
+    const char *name = portable_name(info->fname) ? info->fname : info->altname;
+    // Out-of-contract VFAT names are returned by short alias, never truncated.
+    if (!name[0]) name = info->fname; // SFN-only entry
     unsigned i = 0;
-    while (i < 12 && info->fname[i]) {
-        block[5 + i] = (uint8_t)info->fname[i];
+    while (name[i]) {
+        block[5 + i] = (uint8_t)name[i];
         ++i;
     }
     result.length = (uint16_t)(5 + i);

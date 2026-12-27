@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(storage_test C)
 set(CMAKE_C_STANDARD 11)
 include("../../storage/fatfs.cmake")
-add_library(storage_test SHARED fake_sd.c ../../core/storage.c ../../storage/disk.c "${ffdir}/ff.c")
+add_library(storage_test SHARED fake_sd.c ../../core/storage.c ../../storage/disk.c "${ffdir}/ff.c" ../../storage/ff_oem.c)
 target_sources(storage_test PRIVATE fake_bus.c
     ../../core/registers.c ../../core/terminal.c ../../core/sprites.c
     ../../core/video_memory.c ../../core/text_palette.c ../../core/layers.c

@@ -351,7 +351,7 @@ class Storage(unittest.TestCase):
                 self.run_op(32)
                 self.run_op(17, error=2)
                 self.run_op(19, u32(0), error=2)
-                for bad in [b"REL", b"/../X", b"/SUB/X.", b"/X\0Y", b"/123456789", b"/A//B", b"/x.long"]:
+                for bad in [b"REL", b"/../X", b"/SUB/X.", b"/X\0Y", b"/1234567890123", b"/A//B", b"/x.long"]:
                     self.run_op(35, bad, error=5)
                 path = b"/SUB/NEW.BIN"
                 data = bytes(range(100)) * 6
@@ -381,6 +381,30 @@ class Storage(unittest.TestCase):
                 self.assertEqual(self.meta[2:5], u16(120) + b"\1")
                 self.run_op(37, u16(1))
                 self.assertEqual(self.meta[2:5], b"\0\0\1")
+                self.run_op(33)
+
+    def test_12_3_names(self):
+        for bits in (16, 32):
+            with self.subTest(bits=bits):
+                self.card = Card(bits)
+                self.run_op(32)
+                names = [b"ABCDEFGH1234.BIN", b"ABCDEFGH1235.BIN"]
+                for i, name in enumerate(names):
+                    self.run_op(35, b"/SUB/" + name)
+                    self.upload(bytes([i+1])*17)
+                    self.run_op(38, u16(17))
+                    self.run_op(41)
+                self.run_op(35, b"/SUB/" + names[0].lower(), error=8)
+                for i, name in enumerate(names):
+                    self.assertEqual(self.run_op(42, b"/SUB/"+name)[1:],u32(17)+name)
+                    self.run_op(34, b"/SUB/"+name.lower())
+                    self.assertEqual(self.run_op(37,u16(32)), bytes([i+1])*17)
+                    self.run_op(41)
+                self.run_op(43,b"/SUB")
+                self.assertEqual(self.run_op(44)[5:],names[0])
+                self.assertEqual(self.run_op(44)[5:],names[1])
+                self.assertEqual(self.run_op(44),b"")
+                self.run_op(45)
                 self.run_op(33)
 
     def test_short_and_full(self):

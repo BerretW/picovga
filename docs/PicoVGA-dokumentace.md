@@ -762,7 +762,7 @@ limit čekání; v hotovém ovladači jej doplňte.
 
 ### SD: soubory a adresáře
 
-Přístup je k jedinému svazku FAT16 nebo FAT32, s krátkými názvy **8.3**.
+Přístup je k jedinému svazku FAT16 nebo FAT32, s názvy **12.3** (VFAT, kompatibilní s 8.3).
 FAT12 a exFAT nejsou podporovány. Cesta musí začínat `/`, mít 1–96 ASCII
 bajtů včetně `/` a používat komponenty 1–8 znaků, případně tečku a příponu
 1–3 znaky. Jsou povolena písmena, číslice a znaky
