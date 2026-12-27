@@ -20,7 +20,7 @@ void audio_command(uint8_t op, const uint8_t *payload, unsigned n)
 
 void storage_init(void) { storage_reset(); }
 void storage_reset(void) { phase = ST_IDLE; }
-void storage_poll(void) {}
+bool storage_poll(void) { return false; }
 bool storage_cancelled(void) { return false; }
 
 void storage_command(uint8_t op, const uint8_t *payload, unsigned n)

@@ -10,7 +10,6 @@
 #include "hardware/pio.h"
 #include "bus_65c02.pio.h"
 #include "bus_sample.h"
-#include "../core/storage.h"
 #include "hardware/irq.h"
 static uint8_t rx_stalls;
 #ifndef PICOVGA_IGNORE_BUS_RESET
@@ -242,10 +241,6 @@ static void bus_service(void)
             PIO_BUS_WRITE_BLOCK->fdebug = stalled;
             if (rx_stalls < UINT8_MAX) ++rx_stalls;
         }
-        registers_poll_graphics();
-#if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
-        diagnostic_poll();
-#endif
 #if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
         registers_poll_vram_dma_increment(dma_read_data);
 #else
@@ -307,8 +302,13 @@ static void bus_service(void)
             } else {
                 registers_write(register_id, data);
             }
-        } else return;
+        } else break;
     }
+    // Drain queued writes before advancing unrelated background work.
+    registers_poll_graphics();
+#if defined(PICOVGA_READ_DIAGNOSTIC) || defined(PICOVGA_DMA_DIAGNOSTIC)
+    diagnostic_poll();
+#endif
 }
 
 #ifndef PICOVGA_IGNORE_BUS_RESET
@@ -337,6 +337,6 @@ void bus_core0_loop(void)
 #endif
     while (true) {
         irq_set_pending(PIO0_IRQ_0);
-        storage_poll();
+        registers_poll_storage();
     }
 }

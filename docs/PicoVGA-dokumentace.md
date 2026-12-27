@@ -174,7 +174,7 @@ Všechny přístupy jsou **jednobajtové**. Pro jinou bázi změňte `BA`, ne of
 | `BA+12` | `$C0FC` | SPR_VISIBLE | 0 = skrýt, nenulová hodnota = zobrazit | Pracovní viditelnost (0/1) |
 | `BA+13` | `$C0FD` | SPR_APPLY / STATUS | Jen zápis 1 potvrdí X, Y a viditelnost najednou, bez změny bitmapy | Výsledek posledního výběru nebo potvrzení: 0 OK, 1 neplatné ID, 2 poloha mimo obraz |
 | `BA+14` | `$C0FE` | RESPONSE_BANK | 0 = SPR_MAX_ID (výchozí), 1 = stav grafiky, 2 = načtený bajt, 3 = čas rendereru. A5 přidává 4–6 = SD, 7 = audio, 8 = diagnostika sběrnice. A6 přidává 9–10 pro transformace spritů a 11 pro výsledek kolize. | Obsah vybrané banky; v bance 0 vždy 255 |
-| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere jednu textovou paletu 0–15; jiný zápis se ignoruje | `$A6` (166), `$A5` (165) nebo starší `$A4` (164), nikoli ID zvolené palety |
+| `BA+15` | `$C0FF` | TEXT_PALETTE / API_ID | Vybere paletu 0–15; na RP2350 navíc `$F0`/`$F1` potvrdí předchozí zápisy a `$F2` obnoví API ID (viz [synchronizace SD](PGA2350-SD.md#ordered-reads-on-rp2350)) | API ID (po resetu `$A6`, na starších verzích `$A5`/`$A4`) nebo výslovně vyžádané potvrzení `$F0`/`$F1` |
 
 Detekce: na známé bázi nejprve **pouze přečtěte** `BA+15`. Na desce s osmi
 registry (nebo starém osmiregistrovém firmwaru) jde o alias CONTROL

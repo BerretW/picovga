@@ -28,6 +28,7 @@ static void record_device(uint8_t group, uint8_t op, const uint8_t *p, unsigned 
 }
 void audio_command(uint8_t op,const uint8_t *p,unsigned n) { record_device(9,op,p,n); }
 void storage_command(uint8_t op,const uint8_t *p,unsigned n) { record_device(10,op,p,n); }
+void registers_refresh_response(void) {}
 void registers_write(uint8_t id, uint8_t value) { written_register=id; written_value=value; }
 void registers_open_window(uint8_t id) { window=id; }
 uint8_t registers_get_color(void) { return test_color; }

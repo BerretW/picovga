@@ -1,5 +1,7 @@
 """Exercise production mailbox, diskio and SDK FatFs against sparse in-memory media."""
 import ctypes as C
+from collections import deque
+import random
 import struct
 import sys
 import unittest
@@ -10,6 +12,9 @@ lib.fake_card.argtypes = [C.c_uint32, transfer]
 lib.storage_command.argtypes = [C.c_uint8, C.c_void_p, C.c_uint]
 lib.storage_response.argtypes = [C.c_uint8]
 lib.storage_response.restype = C.c_uint8
+lib.fake_bus_write.argtypes = [C.c_uint8, C.c_uint8]
+lib.fake_bus_read.argtypes = [C.c_uint8]
+lib.fake_bus_read.restype = C.c_uint8
 bank = lib.storage_response
 u16 = lambda n: struct.pack("<H", n)
 u32 = lambda n: struct.pack("<I", n)
@@ -93,6 +98,31 @@ def select(i):
     return bank(6)
 
 
+class Bus:
+    def __init__(self):
+        self.pending = deque()
+        lib.fake_bus_init()
+        lib.registers_poll_storage()
+
+    def write(self, reg, value):
+        self.pending.append((reg, value))
+
+    def packet(self, op, payload=b""):
+        for byte in bytes([27, 10, op, len(payload)]) + payload:
+            self.write(0, byte)
+
+    def drain(self):
+        while self.pending:
+            lib.fake_bus_write(*self.pending.popleft())
+
+    def read(self, reg=14):
+        return lib.fake_bus_read(reg)
+
+    def reset(self):
+        self.pending.clear()
+        lib.fake_bus_reset()
+
+
 class Storage(unittest.TestCase):
     def setUp(self):
         lib.storage_reset()
@@ -120,6 +150,130 @@ class Storage(unittest.TestCase):
         self.run_op(24)
         for i in range(0, len(data), 128):
             self.run_op(25, u16(i) + data[i:i+128])
+
+    def test_cached_readback(self):
+        rng = random.Random(0x65C02)
+        path = b"/SUB/NEW.BIN"
+        sizes = (1, 127, 128, 129, 511, 512, 513, 629, 1024, 4096)
+        for size in sizes:
+            with self.subTest(size=size):
+                self.card = Card(16 if size < 512 else 32)
+                data = bytes(rng.randrange(256) for _ in range(size))
+                self.run_op(32)
+                self.run_op(35, path)
+                for pos in range(0, size, 512):
+                    chunk = data[pos:pos+512]
+                    self.upload(chunk)
+                    self.run_op(38, u16(len(chunk)))
+                self.run_op(33)
+                self.assertEqual(self.card.independent_read(), data)
+
+                bus = Bus()
+                self.assertEqual(bus.read(15), 0xa6)
+
+                def fence():
+                    previous = bus.read(15)
+                    token = 0xf0 if previous != 0xf0 else 0xf1
+                    bus.write(15, token)
+                    self.assertEqual(bus.read(15), previous)
+                    bus.drain()
+                    self.assertEqual(bus.read(15), token)
+
+                def complete(op, payload=b""):
+                    bus.packet(op, payload)
+                    bus.write(14, 4)
+                    fence()
+                    self.assertEqual(bus.read() & 3, 1)
+                    lib.registers_poll_storage()
+                    self.assertEqual(bus.read() & 3, 2)
+
+                complete(32)
+                bus.packet(0)
+                complete(34, path)
+                actual = bytearray()
+                for pos in range(0, size, 512):
+                    expected = data[pos:pos+512]
+                    bus.packet(0)
+                    complete(37, u16(512))
+                    bus.packet(3, b"\x00")
+                    bus.write(14, 6)
+                    fence()
+                    meta = bytearray([bus.read()])
+                    for index in range(1, 5):
+                        bus.packet(3, bytes([index]))
+                        bus.drain()  # Immediate cache read once the last write is consumed.
+                        meta.append(bus.read())
+                    length = len(expected)
+                    self.assertEqual(meta, u16(length) * 2 + bytes([pos + length == size]))
+                    bus.packet(1, u16(length - 1))
+                    bus.drain()
+                    self.assertEqual(bus.read(), expected[-1])
+                    bus.packet(1, u16(0))
+                    fence()
+                    for i in range(length):
+                        if i:
+                            bus.packet(2)
+                            if i % 2:
+                                fence()
+                            else:
+                                bus.drain()
+                        actual.append(bus.read())
+                self.assertEqual(bytes(actual), data)
+                bus.packet(0)
+                complete(37, u16(1))
+                bus.write(14, 6)
+                for index, value in enumerate((0, 0, 0, 0, 1)):
+                    bus.packet(3, bytes([index]))
+                    fence()
+                    self.assertEqual(bus.read(), value)
+                bus.packet(0)
+                bus.write(14, 4)
+                bus.drain()
+                self.assertEqual(bus.read(), 8)
+                bus.write(15, 0xf2)
+                bus.drain()
+                self.assertEqual(bus.read(15), 0xa6)
+                self.run_op(33)
+
+    def test_cached_reset_during_io(self):
+        bus = Bus()
+        bus.packet(17)
+        bus.write(14, 4)
+        bus.drain()
+        lib.registers_poll_storage()
+        self.assertEqual(bus.read(), 6)
+        bus.packet(0)
+        bus.packet(19, u32(0))
+        bus.write(15, 0xf0)
+        bus.drain()
+        self.assertEqual(bus.read(), 5)
+
+        def interrupt(kind):
+            bus.reset()
+            self.assertEqual(bus.read(15), 0xa6)
+            bus.write(14, 4)
+            bus.drain()
+            self.assertEqual(bus.read(), 0)
+            return 7
+
+        self.card.hook = interrupt
+        lib.registers_poll_storage()
+        self.card.hook = None
+        self.assertEqual(bus.read(), 0)
+        lib.registers_poll_storage()
+        bus.packet(16)
+        bus.drain()
+        self.assertEqual(bus.read(), 1)
+        lib.registers_poll_storage()
+        self.assertEqual(bus.read(), 2)
+        bus.packet(0)
+        bus.packet(19, u32(0))
+        bus.drain()
+        lib.registers_poll_storage()
+        self.assertEqual(bus.read(), 3)
+        bus.write(14, 5)
+        bus.drain()
+        self.assertEqual(bus.read(), 2)
 
     def test_raw(self):
         last = u32(self.card.size - 1)

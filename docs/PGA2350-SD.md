@@ -6,7 +6,7 @@ PGA2350: SPI0 uses GP34 SCK, GP35 MOSI, GP32 MISO and GP33 software CS. Olimex P
 
 Check `PEEK(BA+15)` is 165 (A5) or 166 (A6). Write the bytes `27,10,op,N,payload...` consecutively to `BA+0` (default BA=49392). `N` counts only payload bytes, not framing; integers are unsigned, little-endian. Max valid N=130. Payload bytes including 27 are literal. A partial frame does nothing; do not interleave producers. Abort an incomplete stream with the external reset, not a magic data byte.
 
-Select a response with `POKE BA+14,bank`, then read `PEEK(BA+14)`. Repeated reads never advance a cursor.
+Select a response with `POKE BA+14,bank`, synchronize as described below, then read `PEEK(BA+14)`. Repeated reads never advance a cursor.
 
 | Bank | Value |
 |---|---|
@@ -14,7 +14,7 @@ Select a response with `POKE BA+14,bank`, then read `PEEK(BA+14)`. Repeated read
 | 5 | Service error below; zero while idle, busy, or done. |
 | 6 | Selected result byte or selected metadata. Initially byte 0 of result (zero if empty). |
 
-Submit an operation **only in IDLE**. Poll for DONE/ERROR; do not just wait for BUSY to disappear after issuing the packet. While BUSY, all packets are ignored (bit 7 set). While terminal, the original result and diagnosis are held until ACK; attempts to start other work are rejected, not queued. The following terminal controls are synchronous and do not require a BUSY wait. Invalid controls set bit 7 and leave the cursor/data unchanged. ACK also clears bit 7.
+Submit an operation **only in IDLE**. After synchronizing submission and bank selection, poll for DONE/ERROR; do not just wait for BUSY to disappear. While BUSY, all packets are ignored (bit 7 set). While terminal, the original result and diagnosis are held until ACK; attempts to start other work are rejected, not queued. The following controls take effect when the firmware consumes the final packet byte and do not require a BUSY wait. Invalid controls set bit 7 and leave the cursor/data unchanged. ACK also clears bit 7.
 
 | Op (decimal) | Payload | Effect |
 |---|---|---|
@@ -26,6 +26,18 @@ Submit an operation **only in IDLE**. Poll for DONE/ERROR; do not just wait for 
 The service error codes (bank 5) are 0 OK, 1 malformed/unknown packet, 2 wrong owner, 3 range, 4 missing/incomplete upload, 5 invalid path, 6 missing/conflicting/wrong-access handle, 7 I/O/media invalidated, 8 FatFs error, 9 unsupported mounted filesystem, 10 no space (zero bytes written), 11 short write (volume filled after some bytes), 12 REMOVE target is a directory. Inspect actual count, EOF flags and both diagnoses independently. In particular FatFs `FR_OK` + short count is **not success**. `FR_EXIST` (8) on CREATE means no replacement took place. FAT12 is explicitly rejected (9); exFAT/unrecognized formats ordinarily give `FR_NO_FILESYSTEM` (13) under error 8. A full root directory, for example, can instead yield `FR_DENIED` (7) from CREATE. Zero result length by itself is not an error or EOF.
 
 SD codes: 0 OK; 1 not ready, 2 range, 3 timeout, 4 protocol, 5 unsupported, 6 rejected data, 7 cancelled, 8 bad argument. A bus reset suppresses the cancelled operation's entire reply. There is no asynchronous media-presence bit: a successful PROBE/CLAIM/MOUNT reports the capacity observed at that instant, not continuous card presence.
+
+### Ordered reads on RP2350
+
+At `$C0F0` base, writes to `$C0F0` and `$C0FE` enter a PIO FIFO; reads of `$C0FE` sample a separate PIO cache. A following load can beat the CPU's IRQ even with zero RX FIFO stalls. In particular, polling for a changed data value is not safe: adjacent bytes can be equal. Older firmware without the fence has no protocol-level guarantee of immediate read-after-write at 4 MHz.
+
+Normal RP2350 builds with the fence keep the same registers, packets and API ID. After reset `$C0FF` reads `$A6`. To opt in, use this sequence with one host producer:
+
+1. After sending the complete packet and/or selecting the bank, write `$F0` or `$F1` to `$C0FF` (`BA+15`). Use `$F0` first after reset, then alternate. The token must differ from the currently acknowledged value; never issue a second token until the first has been seen.
+2. Poll `$C0FF` for that exact token, with a timeout. Seeing it means preceding **captured** writes were processed and the selected cache value was published. It does not mean SD I/O finished. For a worker op, select bank 4 before the fence and then poll its low two bits for DONE or ERROR. For NEXT, CURSOR and META, select bank 6 and fence before reading the data. Fence any later bank switch as well. ACK can share a fence with the next operation and bank selection, in that order.
+3. Reset restores `$A6` and cancels the old transaction. If `$A6` reappears during a later fence wait, or if a wait times out, abort and reinitialize rather than retrying the packet blindly. Older firmware also never echoes the token; fail closed when support is required. To leave fence mode, write `$F2` after an acknowledged fence and wait for `$A6`.
+
+Palette writes 0–15 still work and do not change the echo. Clients that never request a fence still read the normal API ID. The fence needs no physical RDY signal, but cannot recover a missed electrical bus cycle or FIFO overrun. Treat any nonzero bank 8 stall count during validation as a failure.
 
 ## Operations
 
@@ -64,7 +76,7 @@ Ops 34–46 require FILE. REMOVE was added during A5 development: older firmware
 
 ## Build and verification
 
-Include `storage/storage.cmake` **after** declaring `pet_vga`, only for PGA2350. Also link `hardware/sd_spi.c`, `hardware_spi` and the Pico SDK. The include checks normalized SHA-256 of SDK 2.3.1 TinyUSB `lib/fatfs/source/{ff.c,ff.h,diskio.h}` (FatFs R0.15 patch1) and stages them unmodified beside our private `ffconf.h`. No USB disk driver, network fetch or SDK edits. Original ChaN copyright, redistribution condition and disclaimer remain in the SDK sources and staged copies. Single volume, fixed 512-byte sectors, CP437 short names, tiny shared FatFs window, no heap/LFN/exFAT/mkfs/RTC; fixed timestamp 2022-01-01 00:00. Cold code placement is controlled by the PGA linker configuration, not by the host tests.
+Include `storage/storage.cmake` **after** declaring `pet_vga` for both RP2350 boards. Also link `hardware/sd_spi.c`, `hardware_spi` and the Pico SDK. The include checks normalized SHA-256 of SDK 2.3.1 TinyUSB `lib/fatfs/source/{ff.c,ff.h,diskio.h}` (FatFs R0.15 patch1) and stages them unmodified beside our private `ffconf.h`. No USB disk driver, network fetch or SDK edits. Original ChaN copyright, redistribution condition and disclaimer remain in the SDK sources and staged copies. Single volume, fixed 512-byte sectors, CP437 short names, tiny shared FatFs window, no heap/LFN/exFAT/mkfs/RTC; fixed timestamp 2022-01-01 00:00. Cold code placement is controlled by the firmware linker configuration, not by the host tests.
 
 `storage_init()` before enabling the bus; `storage_command(op,payload,n)` from the single core-0 bus producer; `storage_response(bank)` in the same core's bus/cache service; `storage_poll()` repeatedly in core-0 background; `storage_reset()` IRQ-safe; `storage_cancelled()` used by the worker transport. Do not call the worker concurrently. The worker only masks IRQs to swap a mailbox slot or publish generation-checked status, never during SPI/FatFs. Refresh the selected hardware response cache after worker completion as well as IRQ-side controls. No promise of measured board throughput.
 
@@ -76,4 +88,11 @@ cmake --build build-storage-host --config Release
 ctest --test-dir build-storage-host -C Release --output-on-failure
 ```
 
-The Python/ctypes suite drives the compiled C mailbox, diskio and real FatFs against sparse memory images; an independent FAT-chain reader checks the persisted file contents. It does not simulate SPI electrical behavior, PIO timing, or power-loss atomicity. `examples/pga2350-sd.bas` probes, reads LBA 0 without writing, lists the root directory in pages of 15 and offers to create `/PGADEMO.TXT` with 12 `A` characters. If it exists, the user can explicitly confirm deletion or replacement; replacement deletes then creates and is not atomic. After writing, the example syncs, closes, remounts and compares. The user confirmed the firmware works on the PGA2350 prototype; the detailed scope of hardware checks for deletion and replacement was not recorded.
+The Python/ctypes suite drives the production parser, response cache packing, storage mailbox, diskio and real FatFs against sparse memory images. An independent FAT-chain reader checks persisted file contents. It does not simulate SPI electrical behavior, PIO timing, or power-loss atomicity. `examples/pga2350-sd.bas` is a legacy unfenced demo, not a 4 MHz acceptance test. It probes, reads LBA 0 without writing, lists the root directory and offers to create `/PGADEMO.TXT` with 12 `A` characters. The user can explicitly confirm deletion or replacement; replacement deletes then creates and is not atomic. After writing, the demo syncs, closes, remounts and compares. It was confirmed working on the PGA2350 prototype, but the scope of hardware checks for deletion and replacement was not recorded.
+
+### Project65 hardware acceptance at 4 MHz
+
+1. Flash the UF2 for the exact RP2350 board. Verify the original file's SHA-256 on a PC, put it on FAT16/FAT32, and keep a reference copy. Use the same 629-byte file and 16-bit checksum routine that produced `SIZE $0275 SUM $DEC8`.
+2. From a RAM-loaded test or existing host monitor, without changing Project65 firmware, mount and open read-only. For each of **at least 100 runs**, reopen the file (or SEEK to zero), clear length and checksum accumulators, and submit READ requests of 512 bytes. After DONE, read META 0–4 with a fence for each request. Require length/count 512 then 117, EOF on the second chunk, and length/count 0 with EOF on a further read. Read each nonempty result using CURSOR 0 then NEXT, fencing every control. ACK between operations.
+3. For every run require 629 bytes, the reference checksum `$DEC8`, and byte-for-byte equality with the reference. For example, save each captured byte stream separately and compare its SHA-256 with `Get-FileHash -Algorithm SHA256` on the PC. Repeat directory listing and compare full entry names and lengths; report any timeout, SD error, or bank 8 stall.
+4. If a fenced run fails, capture PHI2, `/CS`, `/MEM_R`, and data lines around the failing fence/read. Native tests verify state and publication order, not the setup/hold or sampling timing of a physical bus cycle.

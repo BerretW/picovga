@@ -17,8 +17,10 @@ static void dispatch_device(void)
 {
     if (device_group == 9)
         audio_command(sprite_state.receiver_opcode, sprite_state.receiver_data, sprite_state.receiver_size);
-    else
+    else {
         storage_command(sprite_state.receiver_opcode, sprite_state.receiver_data, sprite_state.receiver_size);
+        registers_refresh_response();
+    }
 }
 
 static SpriteBands bands;
