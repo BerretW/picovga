@@ -2,20 +2,23 @@
 
 Firmware profiles exist for `Waveshare RP2040-Zero`, `Olimex PICO2-XXL`
 and `Pimoroni PGA2350`. Hardware validation and available features differ
-by profile.
+by profile. The assembled Pimoroni PGA2350 carrier is the current primary
+development platform.
 
 The board profile declares all GPIO pins, clock and voltage settings, PIO
 state-machine assignments, control polarities, GPIO pull resistors, drive
 strength, and status LED parameters. The RP2040-Zero settings are in
 [VGA-2040/boards/waveshare_rp2040_zero.h](../VGA-2040/boards/waveshare_rp2040_zero.h).
 
-An experimental RP2350 port is in
-[VGA-2350/](../VGA-2350/); its board profile is
+The experimental Olimex profile is in [VGA-2350/](../VGA-2350/); its board
+header is
 [olimex_rp2350_xxl.h](../VGA-2350/boards/olimex_rp2350_xxl.h).
 Basic 65C02 register writes and reads have been confirmed on the Olimex
-prototype. Use [vga2350-rw.bas](../examples/vga2350-rw.bas) with the normal
-firmware to check register and VRAM/CRAM readback. Bus timing margins and
-reliability under sustained load have not been measured.
+prototype with the earlier bus wiring. The current profile does not match
+the [Olimex V2 carrier](../PCB/P65_Board/Olimex-2350-XXL/README.md).
+On the earlier prototype, use [vga2350-rw.bas](../examples/vga2350-rw.bas)
+with the normal firmware to check register and VRAM/CRAM readback. Bus
+timing margins and reliability under sustained load have not been measured.
 
 The current PIO programs require contiguous D0-D7, A0-A2, and RGB pins.
 The board profile contains `_Static_assert` checks for these layouts and for
@@ -25,8 +28,9 @@ the relevant PIO state-machine and pin conflicts.
 
 Select `5` / `G` in `build.bat`, or configure `VGA-2350` with
 `-DPICO_BOARD=pimoroni_pga2350` in a separate build directory. This
-experimental profile targets the [carrier schematic](../VGA-2350/pga2350_sch.png)
-and [PGA module](../VGA-2350/Pimoroni_PGA2350_Schematic.pdf).
+profile targets the [PGA2350 carrier](../PCB/P65_Board/PGA2350/README.md).
+See the [carrier schematic](../PCB/P65_Board/PGA2350/carrier-schematic.png)
+and [module schematic](../PCB/P65_Board/PGA2350/module-schematic.pdf).
 
 | GPIO | Carrier signal |
 |---|---|

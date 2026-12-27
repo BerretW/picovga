@@ -20,7 +20,11 @@ generovat obraz ani zvuk v reálném čase.
 
 ## Podporovaný hardware
 
-| Vlastnost | Waveshare RP2040-Zero | Olimex PICO2-XXL | Pimoroni PGA2350 |
+**Pimoroni PGA2350 je aktuálně hlavní vývojová platforma.** Vývoj probíhá
+na sestavené kartě PGA2350. Tabulka popisuje možnosti jednotlivých profilů
+firmwaru; schémata a zapojení jsou v odkazech v záhlaví.
+
+| Vlastnost | [Waveshare RP2040-Zero](PCB/P65_Board/Micro2040/README.md) | [Olimex PICO2-XXL](PCB/P65_Board/Olimex-2350-XXL/README.md) | [Pimoroni PGA2350](PCB/P65_Board/PGA2350/README.md) |
 |---|---|---|---|
 | Zdrojový adresář | `VGA-2040` | `VGA-2350` | `VGA-2350` |
 | VGA signál | ~640 × 480 / 60 Hz | ~640 × 480 / 60 Hz | ~640 × 480 / 60 Hz |
@@ -170,7 +174,7 @@ nastavené místní cesty `C:\pico-sdk-2.3.1` a
 `C:\arm-none-eabi\bin`; pokud používáte jiné, upravte je v
 [build.bat](build.bat). CMake a Ninja musí být v `PATH`.
 
-Pro **Pimoroni PGA2350** podle [schématu nosné desky](VGA-2350/pga2350_sch.png)
+Pro **Pimoroni PGA2350** podle [schématu nosné desky](PCB/P65_Board/PGA2350/carrier-schematic.png)
 zvolte `5` nebo `G`. Výsledný `build-VGA-2350-pimoroni_pga2350\pet_vga.uf2`
 nahrajte přes USB v režimu BOOTSEL. Mapu GPIO a postup ověření najdete
 v [hardwarových profilech](docs/HARDWARE_PROFILES.md#pimoroni-pga2350).
@@ -407,7 +411,7 @@ Jde o hostitelský test; neověřuje VGA, PIO, DMA ani časování sběrnice.
 | Cesta | Obsah |
 |---|---|
 | [VGA-2040/](VGA-2040/) | Zdrojový kód VGA firmwaru pro RP2040 a znaková sada |
-| [VGA-2350/](VGA-2350/) | Experimentální port pro Olimex PICO2-XXL a Pimoroni PGA2350 |
+| [VGA-2350/](VGA-2350/) | Firmware pro Pimoroni PGA2350 a experimentální profil Olimex PICO2-XXL |
 | [VGA-2040/hardware/](VGA-2040/hardware/) | Inicializace desky, sběrnice, VGA a stavové LED |
 | [VGA-2040/core/](VGA-2040/core/) | Registry, videopaměť, terminál a sprity |
 | [VGA-2040/graphics/](VGA-2040/graphics/) | Sestavení obrazových řádků |

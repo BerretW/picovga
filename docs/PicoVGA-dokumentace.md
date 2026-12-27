@@ -405,7 +405,7 @@ Rychlá navigace: [zapojení](#zapojení-a-bezpečnost) ·
 | GP33 | CS karty, aktivní v nule |
 | GND | Společná zem podle schématu nosné desky |
 
-Použijte [schéma nosné desky](../VGA-2350/pga2350_sch.png) a
+Použijte [schéma nosné desky](../PCB/P65_Board/PGA2350/carrier-schematic.png) a
 [mapu pinů](HARDWARE_PROFILES.md#pimoroni-pga2350). SD karta i její
 signály musí pracovat s **3,3 V**; použijte externí pull-up CS. Firmware
 nemá vstup detekce karty ani ochrany proti zápisu. Před výměnou kartu
