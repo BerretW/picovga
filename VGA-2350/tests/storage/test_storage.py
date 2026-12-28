@@ -456,6 +456,39 @@ class Storage(unittest.TestCase):
                 self.assertEqual(self.run_op(37, u16(20)), b"replacement")
                 self.run_op(33)
 
+    def test_rename_file(self):
+        for bits in (16, 32):
+            with self.subTest(bits=bits):
+                self.card = Card(bits)
+                old = b"/OLD.BIN"
+                new = b"/SUB/LONGFILENAME.BIN"
+                packet = old + b"\0" + new
+                self.run_op(47, packet, error=2)
+                self.run_op(32)
+                self.run_op(35, old)
+                self.upload(b"original")
+                self.run_op(38, u16(8))
+                self.run_op(47, packet, error=6)
+                self.run_op(41)
+                self.run_op(43, b"/")
+                self.run_op(47, packet, error=6)
+                self.run_op(45)
+                for bad in (old, packet + b"\0", b"/\0" + new, old + b"\0/"):
+                    self.run_op(47, bad, error=5)
+                self.run_op(47, b"/SUB\0/NEWDIR", error=12)
+                self.run_op(35, new)
+                self.run_op(41)
+                self.run_op(47, packet, error=8)
+                self.assertEqual(self.meta[5], 8)
+                self.run_op(46, new)
+                self.run_op(47, packet)
+                self.run_op(42, old, error=8)
+                self.assertEqual(self.meta[5], 4)
+                self.assertEqual(self.run_op(42, new)[1:], u32(8) + b"LONGFILENAME.BIN")
+                self.run_op(34, new)
+                self.assertEqual(self.run_op(37, u16(20)), b"original")
+                self.run_op(33)
+
     def test_remove_read_only_file(self):
         for bits in (16, 32):
             with self.subTest(bits=bits):
@@ -471,6 +504,8 @@ class Storage(unittest.TestCase):
                 self.card.sectors[root][32 + 11] |= 1
                 self.run_op(32)
                 self.run_op(46, path, error=8)
+                self.assertEqual(self.meta[5], 7)
+                self.run_op(47, path + b"\0/OTHER.TXT", error=8)
                 self.assertEqual(self.meta[5], 7)
                 self.run_op(34, path)
                 self.assertEqual(self.run_op(37, u16(4)), b"keep")
