@@ -127,7 +127,7 @@ else()
     endforeach()
 endif()
 
-pico_set_program_version(pet_vga "A6-dev")
+pico_set_program_version(pet_vga "A7-1024Tiles")
 
 # Vypnuti UART i USB stdio
 pico_enable_stdio_uart(pet_vga 0)

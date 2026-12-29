@@ -85,13 +85,13 @@ static bool sprites_overlap(uint8_t first, uint8_t second)
     for (unsigned y = top; y < bottom; ++y) {
         unsigned ra = sprite_source_coord(y - ay, (a & SPRITE_SCALE_Y_MASK) >> SPRITE_SCALE_Y_SHIFT, a & SPRITE_MIRROR_Y);
         unsigned rb = sprite_source_coord(y - by, (b & SPRITE_SCALE_Y_MASK) >> SPRITE_SCALE_Y_SHIFT, b & SPRITE_MIRROR_Y);
-        const volatile SpriteSpan *sa = sprite_state.spans[first][!!(a & SPRITE_BANK)][ra];
-        const volatile SpriteSpan *sb = sprite_state.spans[second][!!(b & SPRITE_BANK)][rb];
+        const volatile uint8_t *sa = sprite_state.masks[first][!!(a & SPRITE_BANK)][ra];
+        const volatile uint8_t *sb = sprite_state.masks[second][!!(b & SPRITE_BANK)][rb];
         for (unsigned x = left; x < right; ++x) {
             unsigned ca = sprite_source_coord(x - ax, (a & SPRITE_SCALE_X_MASK) >> SPRITE_SCALE_X_SHIFT, a & SPRITE_MIRROR_X);
             unsigned cb = sprite_source_coord(x - bx, (b & SPRITE_SCALE_X_MASK) >> SPRITE_SCALE_X_SHIFT, b & SPRITE_MIRROR_X);
-            if ((sa[ca / 8].mask >> (4 * (ca % 8))) &
-                (sb[cb / 8].mask >> (4 * (cb % 8))) & 15u) return true;
+            if ((sa[ca / 8] & (0x80u >> (ca % 8))) &&
+                (sb[cb / 8] & (0x80u >> (cb % 8)))) return true;
         }
     }
     return false;
@@ -136,28 +136,30 @@ static void sprite_receive_bitmap_byte(uint8_t offset, uint8_t data)
     if (sprite_state.receiver_opcode == 0x01u &&
         offset >= 5u && offset < 5u + SPRITE_MONO_BYTES) {
         uint8_t index = offset - 5u;
-        volatile SpriteSpan *span =
-            &sprite_state.spans[id][bank][index / 2u][index % 2u];
         uint32_t pattern = nibble_mask[data >> 4] |
                            (nibble_mask[data & 0x0Fu] << (4 * pixel_bits));
-        span->mask = pattern * pixel_mask;
-        span->pixels = pattern * (sprite_state.receiver_data[4] & pixel_mask);
+        sprite_state.masks[id][bank][index / 2u][index % 2u] = data;
+        sprite_state.pixels[id][bank][index / 2u][index % 2u] =
+            pattern * (sprite_state.receiver_data[4] & pixel_mask);
     } else if (sprite_state.receiver_opcode == 0x03u &&
                offset >= 4u && offset < 4u + SPRITE_COLOR_BYTES) {
         uint8_t index = offset - 4u;
         uint8_t pair = index % 4u;
         uint8_t shift = pair * (2 * pixel_bits);
         uint16_t value = color_pairs[data];
-        volatile SpriteSpan *span =
-            &sprite_state.spans[id][bank][index / 8u][(index / 4u) % 2u];
+        volatile uint32_t *pixels_slot =
+            &sprite_state.pixels[id][bank][index / 8u][(index / 4u) % 2u];
+        volatile uint8_t *mask_slot =
+            &sprite_state.masks[id][bank][index / 8u][(index / 4u) % 2u];
         uint32_t pixels = (uint32_t)(value & ((1u << (2 * pixel_bits)) - 1u)) << shift;
-        uint32_t mask = (uint32_t)(value >> (2 * pixel_bits)) << shift;
+        uint8_t mask = (uint8_t)(((data & 0xf0u ? 0x80u : 0u) |
+                                  (data & 0x0fu ? 0x40u : 0u)) >> (pair * 2u));
         if (pair == 0u) {
-            span->mask = mask;
-            span->pixels = pixels;
+            *mask_slot = mask;
+            *pixels_slot = pixels;
         } else {
-            span->mask |= mask;
-            span->pixels |= pixels;
+            *mask_slot |= mask;
+            *pixels_slot |= pixels;
         }
     }
 }
@@ -377,7 +379,12 @@ const volatile uint32_t *sprites_get_configs(void)
     return sprite_state.config;
 }
 
-const volatile SpriteSpan *sprites_get_row(uint8_t id, uint8_t bank, uint8_t row)
+void sprites_get_row(uint8_t id, uint8_t bank, uint8_t row, SpriteSpan spans[2])
 {
-    return sprite_state.spans[id][bank][row];
+    for (unsigned half = 0; half < 2; half++) {
+        uint8_t mask = sprite_state.masks[id][bank][row][half];
+        spans[half].mask = (nibble_mask[mask >> 4] |
+                            (nibble_mask[mask & 15u] << 16)) * pixel_mask;
+        spans[half].pixels = sprite_state.pixels[id][bank][row][half];
+    }
 }

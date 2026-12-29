@@ -45,8 +45,9 @@ tedy neuvízne. Hires (640 × 480) se na něj nevejde do paměti a příkaz ho
 odmítne jako neplatný.
 
 Počet ID spritů není zárukou vykreslení všech překryvů na stejném řádku
-při 60 Hz; v terminálovém režimu je stabilně vykresleno 26 spritů na stejných
-řádcích na RP2040-Zero a 38 na PGA2350. HDMI není
+při 60 Hz. Před změnou ukládání spritů bylo v terminálovém režimu změřeno
+26 spritů na stejných řádcích na RP2040-Zero a 38 na PGA2350; po změně
+nebyly limity znovu změřeny. HDMI není
 implementováno. Znaková sada není ověřená jako plně kompatibilní s PETSCII.
 
 ## Grafický engine
@@ -62,7 +63,7 @@ Na všech deskách lze nezávisle povolit šest vrstev v pevném pořadí:
 | L1 | BG0: tilemapa s nezávislým posunem |
 | L0 | Bitmapa RGB333 nebo RGB332 (na RP2040 jen 320 × 240 v 8 barvách) |
 
-Tilemapy používají 256 společných dlaždic 8 × 8. Vyšší vrstvy mají logické
+Tilemapy používají 1024 společných dlaždic 8 × 8. Vyšší vrstvy mají logické
 rozlišení 320 × 240 i při 640 × 480 bitmapě. Každý sprite může vybrat vlastní
 paletu; text sdílí jednu paletu, jednotlivé buňky mají vlastní indexy popředí
 a pozadí. Podporovány jsou nahrávatelné grafické znaky, kurzor, scrollování,
@@ -108,7 +109,9 @@ desky je nutné upravit.
 Výchozí báze registrů je `BA=49392` ($C0F0); PGA2350 a Olimex V2 používají
 $C0F0–$C0FF, RP2040-Zero jen $C0F0–$C0F7.
 Verzi lze na deskách se 16 registry ověřit pomocí `PRINT PEEK(BA+15)`:
-A5 vrací 165, A6 vrací 166. Na RP2040-Zero použijte
+A5 vrací 165, A6 i sestavení `A7-1024Tiles` vrací 166. Rozšíření atlasu zachovává
+API kompatibilitu; kapacitu lze ověřit [BASIC testem](examples/tile-atlas-test.bas)
+(SEEK na bajt 32767 cíle 3 musí uspět). Na RP2040-Zero použijte
 [okno registrů](docs/PicoVGA-dokumentace.md#okno-registrů-815).
 Adresa závisí na externím dekodéru.
 
@@ -501,9 +504,10 @@ ověřte, že všechny signály mají bezpečnou úroveň 3,3 V pro GPIO RP2350.
 - Maximální bezpečná rychlost sběrnice a rezerva mezi změnou směru převodníku
   a uvolněním datových pinů dosud nebyly změřeny. Nastavení 4 mA na GPIO není
   proudová ochrana proti konfliktu.
-- Počet podporovaných ID není zárukou plynulých 60 Hz. RP2040-Zero
-  v terminálovém režimu zvládne 26 spritů 8×8 na stejných řádcích (27 už ne),
-  PGA2350 ve stejném testu 38 (39 už ne); Olimex V2 zatím změřený není.
+- Počet podporovaných ID není zárukou plynulých 60 Hz. Před změnou ukládání
+  spritů bylo na RP2040-Zero změřeno 26 spritů 8×8 na stejných řádcích
+  (27 už ne) a na PGA2350 38 (39 už ne); aktuální kód a Olimex V2
+  zatím změřeny nejsou.
 - RP2040-Zero zobrazuje 8 barev (zapojení RGB111), Olimex V2 a PGA2350 512;
   skutečné pořadí barev závisí na zapojení.
 - Jednotný firmware API A6 byl zatím otestován na RP2040-Zero a PGA2350

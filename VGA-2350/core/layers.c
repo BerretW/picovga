@@ -31,8 +31,14 @@ static inline uint16_t lo_get(unsigned i) { return bitmap.lo[i] & 511u; }
 static inline void lo_set(unsigned i, uint16_t color) { bitmap.lo[i] = color; }
 #endif
 static volatile uint16_t maps[2][64 * 64];
-// Four left-to-right indices per word, one per byte, expanded at upload time.
-static volatile uint32_t tiles[256 * 16];
+// Four packed bytes per row; the RP2040/RP2350 are little-endian. Keep
+// byte-granular CPU uploads/readback, but fetch a whole row in one aligned
+// load on the scanline path (no expansion buffer or extra SRAM).
+static volatile union {
+    uint8_t bytes[PICOVGA_TILE_COUNT * 32u];
+    uint32_t rows[PICOVGA_TILE_COUNT * 8u];
+} tiles;
+_Static_assert(sizeof(tiles) == PICOVGA_TILE_COUNT * 32u, "Tile atlas size");
 static LayerView staged, published;
 static uint32_t cursor;
 static uint8_t target, status, result;
@@ -102,7 +108,9 @@ static unsigned capacity(unsigned t)
         return staged.mode == LAYER_TERMINAL ? 0
                : staged.mode == LAYER_RGB332 ? 640 * 480
                                              : 320 * 240 * 2;
-    return t <= 3 ? 8192 : 0;
+    if (t <= 2)
+        return 8192;
+    return t == 3 ? PICOVGA_TILE_COUNT * 32u : 0;
 }
 
 static bool write_block(const uint8_t *p, unsigned n)
@@ -111,11 +119,8 @@ static bool write_block(const uint8_t *p, unsigned n)
     if (!n || cursor > size || n > size - cursor)
         return false;
     if (target == 3) {
-        for (unsigned i = 0; i < n; i++) {
-            unsigned a = cursor + i, shift = (a & 1) * 16;
-            uint32_t pair = (p[i] >> 4) | ((p[i] & 15u) << 8);
-            tiles[a / 2] = (tiles[a / 2] & ~(0xffffu << shift)) | (pair << shift);
-        }
+        for (unsigned i = 0; i < n; i++)
+            tiles.bytes[cursor + i] = p[i];
 #ifndef PICOVGA_RP2040
     } else if (target == 0 && staged.mode == LAYER_RGB332) {
         for (unsigned i = 0; i < n; i++)
@@ -124,9 +129,11 @@ static bool write_block(const uint8_t *p, unsigned n)
     } else {
         if ((cursor | n) & 1)
             return false;
-        for (unsigned i = 0; i < n; i += 2)
-            if (target ? p[i + 1] >= 16 : !valid_rgb(p + i))
+        for (unsigned i = 0; i < n; i += 2) {
+            if (target ? (p[i + 1] & 0xc0u) : !valid_rgb(p + i)) {
                 return false;
+            }
+        }
         for (unsigned i = 0; i < n; i += 2) {
             if (target)
                 maps[target - 1][(cursor + i) / 2] = le16(p + i);
@@ -180,8 +187,7 @@ static bool execute(unsigned op, const uint8_t *p, unsigned n)
         if (n || cursor >= capacity(target))
             return false;
         if (target == 3) {
-            unsigned pair = tiles[cursor / 2] >> ((cursor & 1) * 16);
-            result = ((pair & 15u) << 4) | ((pair >> 8) & 15u);
+            result = tiles.bytes[cursor];
         }
 #ifndef PICOVGA_RP2040
         else if (!target && staged.mode == LAYER_RGB332)
@@ -295,13 +301,22 @@ static inline void draw_four(uint32_t pixels, uint32_t base, uint8_t *idx, uint8
     memcpy(cov, &coverage, 4);
 }
 
+// Expand the low two packed bytes into four independent pixel bytes.
+static inline uint32_t unpack_tile_half(uint32_t raw)
+{
+    uint32_t pairs = (raw & 255u) | ((raw & 0xff00u) << 8);
+    return ((pairs >> 4) & 0x000f000fu) | ((pairs & 0x000f000fu) << 8);
+}
+
 void layers_draw_bg(unsigned bg, unsigned y, const LayerView *v, uint8_t *idx, uint8_t *cov)
 {
     unsigned sy = (y + v->y[bg]) & 511, sx = v->x[bg], x = 0;
     while (x < 320) {
         unsigned cell = maps[bg][(sy >> 3) * 64 + ((sx >> 3) & 63)];
-        const volatile uint32_t *row = tiles + (cell & 255) * 16 + (sy & 7) * 2;
-        uint8_t base = (uint8_t)((cell >> 8) << 4);
+        unsigned tile = (cell & 255u) | ((cell >> 4) & 0x300u);
+        uint32_t raw = tiles.rows[tile * 8u + (sy & 7u)];
+        uint32_t row[2] = {unpack_tile_half(raw), unpack_tile_half(raw >> 16)};
+        uint8_t base = (uint8_t)((cell & 0x0f00u) >> 4);
         if (!(sx & 7) && x <= 312) {
             uint32_t repeated = base * 0x01010101u;
             draw_four(row[0], repeated, idx+x, cov+x);

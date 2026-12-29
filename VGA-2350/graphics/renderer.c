@@ -67,7 +67,7 @@ static inline void sprite_draw_eight(uint32_t *buffer, uint16_t x,
 __attribute__((noinline))
 #endif
 static void sprite_draw_transformed(uint32_t *buffer, uint16_t x, uint32_t config,
-                                    const volatile SpriteSpan *spans, uint8_t base)
+                                    const SpriteSpan *spans, uint8_t base)
 {
     unsigned int sx = (config & SPRITE_SCALE_X_MASK) >> SPRITE_SCALE_X_SHIFT;
     unsigned int width = sx == 1u ? 8u : sx == 2u ? 32u : 16u;
@@ -97,7 +97,8 @@ static inline void draw_sprite(uint32_t *buffer, unsigned int id,
     row = sprite_source_coord(row, sy, config & SPRITE_MIRROR_Y);
 
     uint8_t bank = (config & SPRITE_BANK) != 0u;
-    const volatile SpriteSpan *spans = sprites_get_row(id, bank, (uint8_t)row);
+    SpriteSpan spans[2];
+    sprites_get_row(id, bank, (uint8_t)row, spans);
     uint8_t base = ((config & SPRITE_PALETTE_MASK) >> SPRITE_PALETTE_SHIFT) << 4;
     if (config & (SPRITE_SCALE_X_MASK | SPRITE_MIRROR_X)) {
         sprite_draw_transformed(buffer, x, config, spans, base);
