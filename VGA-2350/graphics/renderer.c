@@ -11,6 +11,9 @@
 static uint8_t text_base;
 static uint8_t *coverage;
 static LayerView view;
+#ifndef PICOVGA_RP2040
+static bool text80_frame;
+#endif
 
 /* Byte lanes of four pixels, leftmost (MSB of the glyph nibble) first. */
 static const uint32_t pixel_select[16] = {
@@ -24,6 +27,9 @@ void renderer_begin_frame(uint16_t colors[PALETTE_COLORS])
 {
     text_base = text_palette_snapshot(colors) << 4;
     view = layers_frame();
+#ifndef PICOVGA_RP2040
+    text80_frame = video_memory_columns() == TEXT80_COLUMNS && view.mode == 0;
+#endif
 }
 
 LayerView renderer_view(void) { return view; }
@@ -200,3 +206,42 @@ void renderer_layers(uint16_t line,uint32_t *buffer,uint8_t *mask)
     if (view.mask&32) render_text(line,buffer);
     coverage=NULL;
 }
+
+#ifndef PICOVGA_RP2040
+bool renderer_text80(void) { return text80_frame; }
+
+/* Native 640-pixel line, with 8×16 glyphs (vertical doubling only).
+ * Standalone text mode intentionally omits bitmap layers and sprites. */
+void renderer_render_text80(uint16_t line, uint32_t *buffer)
+{
+    if (line >= VGA_HEIGHT) {
+        memset(buffer, 0, sizeof(RenderLine80));
+        return;
+    }
+    if (line < VGA_ACTIVE_TOP_BORDER || line >= VGA_HEIGHT - VGA_ACTIVE_BOTTOM_BORDER) {
+        memset(buffer, text_base | (registers_get_color() >> 4), sizeof(RenderLine80));
+        return;
+    }
+    uint16_t text_line = line - VGA_ACTIVE_TOP_BORDER;
+    uint8_t row = text_line >> 4;
+    uint8_t glyph_y = (text_line >> 1) & 7u;
+    bool cursor_visible = (registers_get_control() & 1u) &&
+        row == registers_get_cursor_y() && (registers_get_frame_count() & 0x10u);
+    uint8_t cursor_x = registers_get_cursor_x();
+    const uint8_t *chars = video_memory_text80_character_row(row);
+    const uint8_t *attrs = video_memory_text80_attribute_row(row);
+    const GlyphMemory *glyphs = video_memory_glyphs();
+    for (unsigned x = 0; x < TEXT80_COLUMNS; ++x) {
+        uint8_t ch = chars[x], attr = attrs[x], bits = 0;
+        uint8_t selected = glyphs->selection[ch];
+        if (selected & 0x80u) bits = glyphs->bitmap[ch][selected & 1u][glyph_y];
+        else if (ch >= 0xA0u) bits = font8x8_petscii[ch - 0xA0u][glyph_y];
+        else if (ch >= 0x20u && ch <= 0x7Fu) bits = font8x8[ch - 0x20u][glyph_y];
+        if (cursor_visible && x == cursor_x) bits = (uint8_t)~bits;
+        uint32_t fg = (text_base | (attr & 15u)) * 0x01010101u;
+        uint32_t bg = (text_base | (attr >> 4)) * 0x01010101u;
+        buffer[x * 2u] = bg ^ ((fg ^ bg) & pixel_select[bits >> 4]);
+        buffer[x * 2u + 1u] = bg ^ ((fg ^ bg) & pixel_select[bits & 15u]);
+    }
+}
+#endif

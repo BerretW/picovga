@@ -42,6 +42,7 @@ void terminal_putchar(uint8_t character)
     uint8_t cursor_x = registers_get_cursor_x();
     uint8_t cursor_y = registers_get_cursor_y();
     uint8_t control = registers_get_control();
+    uint8_t columns = video_memory_columns();
 
     switch (character) {
         case PETSCII_CR:
@@ -67,10 +68,10 @@ void terminal_putchar(uint8_t character)
                 cursor_x--;
             } else if (cursor_y > 0u) {
                 cursor_y--;
-                cursor_x = TEXT_COLUMNS - 1u;
+                cursor_x = columns - 1u;
             }
-            video_memory_set_character((uint16_t)cursor_y * TEXT_COLUMNS + cursor_x, ' ');
-            video_memory_set_attribute((uint16_t)cursor_y * TEXT_COLUMNS + cursor_x,
+            video_memory_set_character((uint16_t)cursor_y * columns + cursor_x, ' ');
+            video_memory_set_attribute((uint16_t)cursor_y * columns + cursor_x,
                                        text_attribute(registers_get_color(), false));
             registers_set_cursor(cursor_x, cursor_y);
             registers_sync_vram();
@@ -94,7 +95,7 @@ void terminal_putchar(uint8_t character)
             registers_set_cursor(cursor_x, cursor_y);
             return;
         case PETSCII_CURSOR_RIGHT:
-            if (++cursor_x >= TEXT_COLUMNS) {
+            if (++cursor_x >= columns) {
                 cursor_x = 0;
                 if (++cursor_y >= TEXT_ROWS) {
                     cursor_y = TEXT_ROWS - 1u;
@@ -108,7 +109,7 @@ void terminal_putchar(uint8_t character)
                 cursor_x--;
             } else if (cursor_y > 0u) {
                 cursor_y--;
-                cursor_x = TEXT_COLUMNS - 1u;
+                cursor_x = columns - 1u;
             }
             registers_set_cursor(cursor_x, cursor_y);
             return;
@@ -136,14 +137,14 @@ void terminal_putchar(uint8_t character)
         return;
     }
 
-    uint16_t position = (uint16_t)cursor_y * TEXT_COLUMNS + cursor_x;
+    uint16_t position = (uint16_t)cursor_y * columns + cursor_x;
     video_memory_set_character(position, character);
     video_memory_set_attribute(position, current_attribute());
     if (position == registers_get_vram_address()) {
         registers_sync_vram();
     }
 
-    if (++cursor_x >= TEXT_COLUMNS) {
+    if (++cursor_x >= columns) {
         cursor_x = 0;
         if (++cursor_y >= TEXT_ROWS) {
             cursor_y = TEXT_ROWS - 1u;

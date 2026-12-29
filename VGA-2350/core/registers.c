@@ -94,6 +94,9 @@ enum { API_ID = 0xA6, FENCE_FIRST = 0xF0, FENCE_LAST = 0xF1, FENCE_EXIT = 0xF2 }
 
 static uint8_t response(void)
 {
+#ifndef PICOVGA_RP2040
+    if (response_bank == TEXT80_CAPABILITY_BANK) return TEXT80_CAPABILITY_ID;
+#endif
     if (response_bank == 10) return sprites_transform_status();
     if (response_bank == 11) return sprites_collision_status();
     if (response_bank == 9) return 0x53;
@@ -146,6 +149,7 @@ void registers_init(void)
     register_state.cursor_y = 0;
     register_state.color = 0x02u;
     register_state.control = 0x05u;
+    video_memory_select_columns(TEXT_COLUMNS, text_attribute(register_state.color, false));
     register_state.vram_address = 0;
     register_state.vram_select_color = false;
     read_regs[REG_DATA_STATUS] = 0xFF00u | STATUS_READY;
@@ -168,10 +172,10 @@ void registers_init(void)
 void registers_sync_vram(void)
 {
     uint16_t address = register_state.vram_address;
-    uint8_t high = (uint8_t)(((address >> 8) & 0x03u) |
+    uint8_t high = (uint8_t)(((address >> 8) & (video_memory_columns() == TEXT80_COLUMNS ? 0x07u : 0x03u)) |
                              (register_state.vram_select_color ? 0x80u : 0x00u));
     uint8_t value = 0u;
-    if (address < VRAM_SIZE) {
+    if (address < video_memory_size()) {
         value = register_state.vram_select_color ?
                 video_memory_get_attribute(address) :
                 video_memory_get_character(address);
@@ -203,7 +207,7 @@ void registers_advance_vram_read(void)
 {
     if (window_register) return;
     uint16_t address = register_state.vram_address + 1u;
-    if (address >= VRAM_SIZE) {
+    if (address >= video_memory_size()) {
         address = 0u;
     }
     register_state.vram_address = address;
@@ -252,7 +256,11 @@ void registers_write(uint8_t register_id, uint8_t data)
             }
             break;
         case REG_SPR_MAX_ID:
-            if (data<=11) {
+            if (data<=11
+#ifndef PICOVGA_RP2040
+                || data == TEXT80_CAPABILITY_BANK
+#endif
+            ) {
                 response_bank=data;
                 registers_store_read(REG_SPR_MAX_ID,response());
             }
@@ -279,11 +287,11 @@ void registers_write(uint8_t register_id, uint8_t data)
             register_state.vram_select_color = (data & 0x80u) != 0u;
             register_state.vram_address =
                 (uint16_t)((register_state.vram_address & 0x00FFu) |
-                           ((uint16_t)(data & 0x03u) << 8));
+                           ((uint16_t)(data & (video_memory_columns() == TEXT80_COLUMNS ? 0x07u : 0x03u)) << 8));
             registers_sync_vram();
             break;
         case REG_VRAM_DATA:
-            if (register_state.vram_address < VRAM_SIZE) {
+            if (register_state.vram_address < video_memory_size()) {
                 if (register_state.vram_select_color) {
                     video_memory_set_attribute(register_state.vram_address, data);
                 } else {
@@ -292,13 +300,13 @@ void registers_write(uint8_t register_id, uint8_t data)
                     video_memory_set_attribute(register_state.vram_address, attribute);
                 }
             }
-            if (++register_state.vram_address >= VRAM_SIZE) {
+            if (++register_state.vram_address >= video_memory_size()) {
                 register_state.vram_address = 0;
             }
             registers_sync_vram();
             break;
         case REG_CURSOR_X:
-            if (data < TEXT_COLUMNS) {
+            if (data < video_memory_columns()) {
                 register_state.cursor_x = data;
                 registers_store_read(REG_CURSOR_X, register_state.cursor_x);
             }
@@ -321,14 +329,13 @@ void registers_write(uint8_t register_id, uint8_t data)
                 registers_sync_cursor();
                 registers_sync_vram();
             } else {
+                registers_set_control(data);
                 if (data & 0x80u) {
                     video_memory_clear(text_attribute(register_state.color, false));
                     register_state.cursor_x = 0;
                     register_state.cursor_y = 0;
                     registers_sync_cursor();
                 }
-                register_state.control = data & 0x7Fu;
-                registers_store_read(REG_CONTROL, register_state.control);
                 registers_sync_vram();
             }
             break;
@@ -348,6 +355,7 @@ void registers_reset(void)
     select_sprite(0);
     register_state.color = 0x02u;
     register_state.control = 0x05u;
+    video_memory_select_columns(TEXT_COLUMNS, text_attribute(register_state.color, false));
     register_state.vram_address = 0;
     register_state.vram_select_color = false;
     video_memory_clear(text_attribute(register_state.color, false));
@@ -368,14 +376,14 @@ void registers_increment_frame_count(void) { register_state.frame_count++; }
 
 void registers_set_cursor(uint8_t cursor_x, uint8_t cursor_y)
 {
-    if (cursor_x < TEXT_COLUMNS) register_state.cursor_x = cursor_x;
+    if (cursor_x < video_memory_columns()) register_state.cursor_x = cursor_x;
     if (cursor_y < TEXT_ROWS) register_state.cursor_y = cursor_y;
     registers_sync_cursor();
 }
 
 void registers_set_cursor_x(uint8_t cursor_x)
 {
-    if (cursor_x < TEXT_COLUMNS) {
+    if (cursor_x < video_memory_columns()) {
         register_state.cursor_x = cursor_x;
         registers_sync_cursor();
     }
@@ -397,6 +405,21 @@ void registers_set_color(uint8_t color)
 
 void registers_set_control(uint8_t control)
 {
+#ifdef PICOVGA_RP2040
+    control &= (uint8_t)~TEXT80_CONTROL;
+#else
+    uint8_t columns = (control & TEXT80_CONTROL) ? TEXT80_COLUMNS : TEXT_COLUMNS;
+    if (columns != video_memory_columns()) {
+        video_memory_select_columns(columns, text_attribute(register_state.color, false));
+        register_state.cursor_x = 0;
+        register_state.cursor_y = 0;
+        register_state.vram_address = 0;
+        register_state.vram_select_color = false;
+        window_register = 0;
+        registers_sync_cursor();
+        registers_sync_vram();
+    }
+#endif
     register_state.control = control & 0x7Fu;
     registers_store_read(REG_CONTROL, register_state.control);
 }

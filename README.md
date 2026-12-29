@@ -13,6 +13,7 @@ generovat obraz ani zvuk v reálném čase.
 
 - [Ověřený firmware PGA2350 A5 (UF2)](firmware/pga2350-a5-stable/pet_vga.uf2)
 - [Dokumentace API a registrů](docs/PicoVGA-dokumentace.md)
+- [Nativní 80sloupcový textový režim (RP2350)](docs/TEXT80.md)
 - [BASIC příklady](examples/)
 - [Hardwarové profily a zapojení](docs/HARDWARE_PROFILES.md)
 - [Výrobní podklady PCB](PCB/)
@@ -27,7 +28,7 @@ na desce fyzicky osazené.
 
 | Vlastnost | [Waveshare RP2040-Zero](PCB/P65_Board/Micro2040/README.md) | [Olimex PICO2-XXL V2](PCB/P65_Board/Olimex-2350-XXL/README.md) | [Pimoroni PGA2350](PCB/P65_Board/PGA2350/README.md) |
 |---|---|---|---|
-| VGA signál / text | ~640 × 480 / 60 Hz, 40 × 25 | stejné | stejné |
+| VGA signál / text | ~640 × 480 / 60 Hz, 40 × 25 | 40 × 25 nebo 80 × 25 | 40 × 25 nebo 80 × 25 |
 | Barvy na výstupu | 8 (RGB111) | 512 (RGB333) | 512 (RGB333) |
 | Sprity 16 × 16 | ID 0–255 | ID 0–255 | ID 0–255 |
 | Palety, transformace a kolize spritů | ano | ano | ano |
