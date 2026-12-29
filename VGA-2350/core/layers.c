@@ -31,8 +31,8 @@ static inline uint16_t lo_get(unsigned i) { return bitmap.lo[i] & 511u; }
 static inline void lo_set(unsigned i, uint16_t color) { bitmap.lo[i] = color; }
 #endif
 static volatile uint16_t maps[2][64 * 64];
-// Four left-to-right indices per word, one per byte, expanded at upload time.
-static volatile uint32_t tiles[256 * 16];
+// Each tile is stored as exactly 32 raw bytes, four bytes per 8-pixel row.
+static volatile uint8_t tiles[PICOVGA_TILE_COUNT * 32];
 static LayerView staged, published;
 static uint32_t cursor;
 static uint8_t target, status, result;
@@ -102,7 +102,9 @@ static unsigned capacity(unsigned t)
         return staged.mode == LAYER_TERMINAL ? 0
                : staged.mode == LAYER_RGB332 ? 640 * 480
                                              : 320 * 240 * 2;
-    return t <= 3 ? 8192 : 0;
+    if (t <= 2)
+        return 8192;
+    return t == 3 ? PICOVGA_TILE_COUNT * 32u : 0;
 }
 
 static bool write_block(const uint8_t *p, unsigned n)
@@ -111,11 +113,8 @@ static bool write_block(const uint8_t *p, unsigned n)
     if (!n || cursor > size || n > size - cursor)
         return false;
     if (target == 3) {
-        for (unsigned i = 0; i < n; i++) {
-            unsigned a = cursor + i, shift = (a & 1) * 16;
-            uint32_t pair = (p[i] >> 4) | ((p[i] & 15u) << 8);
-            tiles[a / 2] = (tiles[a / 2] & ~(0xffffu << shift)) | (pair << shift);
-        }
+        for (unsigned i = 0; i < n; i++)
+            tiles[cursor + i] = p[i];
 #ifndef PICOVGA_RP2040
     } else if (target == 0 && staged.mode == LAYER_RGB332) {
         for (unsigned i = 0; i < n; i++)
@@ -124,9 +123,11 @@ static bool write_block(const uint8_t *p, unsigned n)
     } else {
         if ((cursor | n) & 1)
             return false;
-        for (unsigned i = 0; i < n; i += 2)
-            if (target ? p[i + 1] >= 16 : !valid_rgb(p + i))
+        for (unsigned i = 0; i < n; i += 2) {
+            if (target ? (p[i + 1] & 0xc0u) : !valid_rgb(p + i)) {
                 return false;
+            }
+        }
         for (unsigned i = 0; i < n; i += 2) {
             if (target)
                 maps[target - 1][(cursor + i) / 2] = le16(p + i);
@@ -180,8 +181,7 @@ static bool execute(unsigned op, const uint8_t *p, unsigned n)
         if (n || cursor >= capacity(target))
             return false;
         if (target == 3) {
-            unsigned pair = tiles[cursor / 2] >> ((cursor & 1) * 16);
-            result = ((pair & 15u) << 4) | ((pair >> 8) & 15u);
+            result = tiles[cursor];
         }
 #ifndef PICOVGA_RP2040
         else if (!target && staged.mode == LAYER_RGB332)
@@ -300,7 +300,14 @@ void layers_draw_bg(unsigned bg, unsigned y, const LayerView *v, uint8_t *idx, u
     unsigned sy = (y + v->y[bg]) & 511, sx = v->x[bg], x = 0;
     while (x < 320) {
         unsigned cell = maps[bg][(sy >> 3) * 64 + ((sx >> 3) & 63)];
-        const volatile uint32_t *row = tiles + (cell & 255) * 16 + (sy & 7) * 2;
+        unsigned tile = (cell & 255u) | ((cell >> 4) & 0x300u);
+        const volatile uint8_t *raw = tiles + tile * 32 + (sy & 7) * 4;
+        uint32_t a = raw[0], b = raw[1], c = raw[2], d = raw[3];
+        uint32_t row[2];
+        row[0] = (a >> 4) | ((a & 15u) << 8) |
+                 ((b >> 4) << 16) | ((b & 15u) << 24);
+        row[1] = (c >> 4) | ((c & 15u) << 8) |
+                 ((d >> 4) << 16) | ((d & 15u) << 24);
         uint8_t base = (uint8_t)((cell >> 8) << 4);
         if (!(sx & 7) && x <= 312) {
             uint32_t repeated = base * 0x01010101u;

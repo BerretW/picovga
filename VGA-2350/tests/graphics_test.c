@@ -171,6 +171,17 @@ static void test_mono_clipping_and_priority(void)
     renderer_render_scanline(0, buffer);
     assert(pixel(buffer, 7) == 3u);
     assert(pixel(buffer, 8) == 6u);
+
+    test_color = 0x50;
+    for (unsigned value = 0; value < 256; value++) {
+        uint16_t bits = (uint16_t)((value << 8) | (value ^ 255u));
+        sprites_reset();
+        upload_mono(0, 7, 0, bits, 0);
+        renderer_render_scanline(0, buffer);
+        for (unsigned x = 0; x < 16; x++)
+            assert(pixel(buffer, 7 + x) == ((bits & (0x8000u >> x)) ? 0u : 5u));
+    }
+    test_color = 0;
 }
 
 static void test_all_color_pairs(void)
@@ -716,6 +727,34 @@ static void test_layers(void)
     seek(3,0); gfx(4,pattern,1); gfx(4,pattern+1,3);
     seek(3,0);
     for (unsigned i=0;i<4;i++) { gfx(5,NULL,0); assert(layers_response(2)==pattern[i]); }
+    const unsigned ids[]={255,256,512,768,1023};
+    for (unsigned i=0;i<sizeof(ids)/sizeof(ids[0]);i++) {
+        uint8_t first=(uint8_t)((i+1)<<4);
+        seek(3,ids[i]*32u); gfx(4,&first,1);
+        assert(layers_response(1)==GFX_OK);
+        uint8_t entry[]={(uint8_t)ids[i],(uint8_t)(((ids[i]>>8)<<4)|15)};
+        for (unsigned bg=0;bg<2;bg++) {
+            seek(bg+1,0); gfx(4,entry,2); assert(layers_response(1)==GFX_OK);
+            seek(bg+1,0); gfx(5,NULL,0); assert(layers_response(2)==entry[0]);
+            gfx(5,NULL,0); assert(layers_response(2)==entry[1]);
+            v.x[bg]=0; v.y[bg]=0;
+            memset(line,0x72,sizeof(line)); memset(cov,0,320);
+            layers_draw_bg(bg,0,&v,(uint8_t *)line,cov);
+            assert(cov[0] && ((uint8_t *)line)[0]==0xf1+i);
+        }
+    }
+    uint8_t invalid_cell[]={0,64};
+    seek(1,0); gfx(4,invalid_cell,2);
+    assert(layers_response(1)==GFX_INVALID);
+    seek(1,0); gfx(5,NULL,0); assert(layers_response(2)==255);
+    gfx(5,NULL,0); assert(layers_response(2)==63);
+    uint8_t end[]={0xab,0xcd};
+    seek(3,1024u*32u-1); gfx(4,end,2); assert(layers_response(1)==GFX_INVALID);
+    gfx(4,end,1); assert(layers_response(1)==GFX_OK);
+    seek(3,1024u*32u-1); gfx(5,NULL,0);
+    assert(layers_response(1)==GFX_OK && layers_response(2)==0xab);
+    gfx(5,NULL,0); assert(layers_response(1)==GFX_INVALID);
+    seek(3,1024u*32u); assert(layers_response(1)==GFX_INVALID);
     uint8_t cells[128];
     for (unsigned i=0;i<64;i++) { cells[i*2]=0; cells[i*2+1]=(uint8_t)(i%16); }
     seek(1,0); gfx(4,cells,sizeof(cells));
@@ -747,6 +786,48 @@ static void test_layers(void)
     layers_reset(); assert(layers_frame().mode==0 && layers_response(0)==255);
     assert(layers_response(1)==GFX_OK && !graphics_receive_byte('A'));
     gfx(0,setup,3); gfx(2,NULL,0); assert(layers_frame().mode==1);
+}
+
+static void test_tile_atlas_scene(void)
+{
+    const unsigned ids[] = {0, 255, 256, 511, 512, 767, 768, 1023};
+    const uint8_t patterns[] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x71};
+    RenderLine line;
+    uint8_t coverage[320], row[80], tile[32];
+    uint16_t colors[256];
+    uint32_t words[215];
+
+    layers_init(); sprites_reset(); text_palette_reset();
+    for (unsigned i = 0; i < 8; ++i) {
+        memset(tile, patterns[i], sizeof(tile));
+        seek(3, ids[i] * 32); gfx(4, tile, sizeof(tile));
+        assert(layers_response(1) == GFX_OK);
+    }
+    for (unsigned bg = 0; bg < 2; ++bg) {
+        for (unsigned x = 0; x < 40; ++x) {
+            unsigned i = bg ? 7 - x / 5 : x / 5;
+            row[2*x] = (uint8_t)ids[i];
+            row[2*x+1] = (uint8_t)((ids[i] >> 8) << 4);
+        }
+        for (unsigned y = 0; y < 30; ++y) {
+            seek(bg + 1, y * 128); gfx(4, row, sizeof(row));
+            assert(layers_response(1) == GFX_OK);
+        }
+        uint8_t setup[] = {1, (uint8_t)(2u << bg), 0};
+        gfx(0, setup, sizeof(setup)); gfx(2, NULL, 0);
+        renderer_begin_frame(colors);
+        LayerView view = renderer_view();
+        assert(view.mode == 1 && view.mask == (2u << bg));
+        for (unsigned y = 0; y < 480; y += 2) {
+            renderer_layers(y, line, coverage);
+            layers_pack_lowres(&view, y, (const uint8_t *)line, coverage, colors, colors[0], words);
+            for (unsigned x = 0; x < 320; ++x) {
+                unsigned i = bg ? 7 - x / 40 : x / 40;
+                unsigned ink = x % 2 ? patterns[i] & 15 : patterns[i] >> 4;
+                assert(coverage[x] && sample(words, x) == colors[ink]);
+            }
+        }
+    }
 }
 
 #ifndef PICOVGA_RP2040
@@ -808,6 +889,7 @@ int main(void)
     test_register_window();
     test_device_dispatch();
     test_layers();
+    test_tile_atlas_scene();
     test_band_membership();
     puts("Graphics tests passed");
     return 0;

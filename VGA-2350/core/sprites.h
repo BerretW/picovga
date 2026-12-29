@@ -24,7 +24,8 @@ typedef struct {
 
 typedef struct {
     volatile uint32_t config[SPRITE_COUNT];
-    volatile SpriteSpan spans[SPRITE_COUNT][2][SPRITE_SIZE][2];
+    volatile uint32_t pixels[SPRITE_COUNT][2][SPRITE_SIZE][2];
+    volatile uint8_t masks[SPRITE_COUNT][2][SPRITE_SIZE][2];
     SpriteReceiverState receiver_state;
     uint8_t receiver_opcode;
     uint8_t receiver_size;
@@ -51,7 +52,6 @@ static inline unsigned sprite_source_coord(unsigned offset, unsigned scale, bool
 
 uint8_t sprites_transform_status(void);
 uint8_t sprites_collision_status(void);
-const volatile SpriteSpan *sprites_get_row(uint8_t id, uint8_t bank,
-                                           uint8_t row);
+void sprites_get_row(uint8_t id, uint8_t bank, uint8_t row, SpriteSpan spans[2]);
 
 #endif

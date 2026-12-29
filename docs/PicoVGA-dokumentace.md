@@ -48,8 +48,9 @@ nejsou další režimy registru COLOR ani příkazy pro zvuk.
   i vícebarevném režimu, na všech deskách 256 ID.
   Na prototypu PGA2350 byly ověřeny také sprity s paletami a A4 bitmapa
   a šest vrstev s paralaxou. Počet ID nezaručuje časovou rezervu pro jejich
-  současné vykreslení; RP2040 v terminálovém režimu zvládne 26 spritů
-  na stejných řádcích, PGA2350 stabilně 38 (viz [Měření doby vykreslení](#měření-doby-vykreslení)).
+  současné vykreslení. Před změnou ukládání spritů bylo na RP2040 změřeno
+  26 spritů na stejných řádcích, na PGA2350 38; aktuální kód nebyl znovu
+  změřen (viz [Měření doby vykreslení](#měření-doby-vykreslení)).
 - Uživatel prohlásil ověřený firmware A5 pro PGA2350 za stabilní. Potvrdil
   funkční zvuk, vrstvy a SD; dlouhodobá spolehlivost a provoz při všech
   kombinacích zátěže ověřeny nejsou. Stabilní soubor je přesnou kopií
@@ -935,8 +936,9 @@ Platí pro všechny desky (API `$A4` a novější). Na RP2040-Zero:
   0 nebo 7; formát bajtů i velikost (153 600) se nemění;
 - registry `BA+14` (banky 1–3) se čtou a zapisují přes
   [okno](#okno-registrů-815);
-- v terminálovém režimu je stabilních 26 spritů na stejných řádcích
-  (27 už ne); časová rezerva režimu vrstev nebyla změřena.
+- před změnou ukládání spritů bylo v terminálovém režimu stabilních 26 spritů
+  na stejných řádcích (27 už ne); nový renderer a časová rezerva režimu vrstev
+  nebyly změřeny.
 
 Po resetu se zobrazí původní terminál se sprity **nad textem**. Grafiku zapněte
 explicitně. Pořadí odspodu (součet bitů určuje viditelnost):
@@ -944,7 +946,7 @@ explicitně. Pořadí odspodu (součet bitů určuje viditelnost):
 | Bit | Vrstva | Souřadnice a překrývání |
 |---:|---|---|
 | 1 | L0 bitmapa | 320×240 přímé RGB333 nebo skutečných 640×480 přímé RGB332; bez průhlednosti a bez palety |
-| 2, 4 | L1 BG0, L2 BG1 | Dvě mapy 64×64 buněk, každá s vlastním posunem v pixelech. 256 společných dlaždic 8×8, index 0 propouští nižší vrstvu. |
+| 2, 4 | L1 BG0, L2 BG1 | Dvě mapy 64×64 buněk, každá s vlastním posunem v pixelech. 1024 společných dlaždic 8×8, index 0 propouští nižší vrstvu. |
 | 8, 16 | L3, L4 sprity | ID 0–127 a 128–255. Uvnitř skupiny vyhrává vyšší ID. Původní spritové příkazy i palety zůstávají. |
 | 32 | L5 overlay | Terminál/HUD 40×25 včetně vlastních znaků a kurzoru. Při průhledném pozadí kreslí jen body znaků; mimo text nezakryje obraz. |
 
@@ -958,14 +960,14 @@ posouvá obrázek doleva. Neprůhledný L5 zakryje spodní vrstvy i v okraji.
 - **Dlaždice (tile):** jeden 8 × 8 obrazový vzor. Každý pixel dlaždice má
   index 0–15, ale ne vlastní konečnou barvu; výsledná barva je vybrána z
   palety buněk.
-- **Tileset (atlas dlaždic):** společné paměťové pole až 256 dlaždic
-  o identifikátorech `0–255`. Bitmapa dlaždice `ID` začíná na bajtu
+- **Tileset (atlas dlaždic):** společné paměťové pole až 1024 dlaždic
+  o identifikátorech `0–1023`, celkem 32 KiB. Bitmapa dlaždice `ID` začíná na bajtu
   `32 × ID`. Má 8 řádků po 4 bajtech; horní nibble každého bajtu je levý
-  pixel, dolní nibble pravý pixel. Index 0 dlaždice funguje jako
-  průhledná dlaždice v obou tilemapách.
+  pixel, dolní nibble pravý pixel. Barevný index 0 je v obou tilemapách
+  průhledný; dlaždice s ID 0 není zvlášť rezervovaná.
 - **Tilemapa:** mřížka 64 × 64 buněk samostatná pro BG0 a BG1. Každá buňka
   obsahuje právě dvě hodnoty:
-  - `ID_dlaždice`, hodnota 0–255,
+  - `ID_dlaždice`, hodnota 0–1023,
   - `paleta`, hodnota 0–15.
 - **Metatile:** skupina několika dlaždic vytvářející větší herní prvek, např.
   2 × 2 dlaždice = 16 × 16 pixelů. PicoVGA metatile nezná jako samostatný
@@ -997,9 +999,15 @@ adresa = 2 × (64 × Y + X)
 Obsah na této adrese je:
 
 ```text
-bajt0 = ID dlaždice  (0–255)
-bajt1 = číslo palety  (0–15)
+bajt0 = dolních 8 bitů ID dlaždice (0–255)
+bajt1 = číslo palety (0–15) v bitech 0–3; horní 2 bity ID v bitech 4–5
+bity 6–7 bajtu1 jsou rezervované a musí být 0
 ```
+
+ID dlaždice se tedy skládá jako `bajt0 | ((bajt1 & 48) << 4)`.
+Například ID 1023 a paleta 15 se uloží jako bajty `255, 63`
+(`0xFF, 0x3F`). Pro ID 0–255 zůstává bajt1 roven číslu palety,
+takže dosavadní mapy zůstávají platné.
 
 Rozměry mapy jsou 64 × 64, souřadnice proto musí být 0–63. Zápis každé
 mapové položky musí být sudý a v párech, protože každá buňka zabírá dva bajty.
@@ -1009,8 +1017,11 @@ potom poslat blok příkazem `op=4`:
 
 ```text
 ESC,8,3,4, cílová_vrstva, LO(adresa), byte1(adresa), byte2(adresa)
-ESC,8,4,2, ID_dlaždice, číslo_palety
+ESC,8,4,2, dolní_bajt_ID, paleta_a_horní_bity_ID
 ```
+
+Pro druhý bajt bloku `op=4` pošlete `paleta | ((ID >> 8) << 4)`.
+Například ID 1023 a paleta 15 potřebuje blok `255, 63`.
 
 Cílová vrstva je `1` pro BG0 nebo `2` pro BG1. Adresu 24 bitů zapisuje
 `op=3` jako little-endian: `LO(adresa), byte1(adresa), byte2(adresa)`.
@@ -1062,7 +1073,8 @@ Chybné pakety se spotřebují celé, nic nezapíší a nastaví stav 2.
   Pro zápis a čtení platí **připravený** režim, není nutný commit. Před
   přístupem k bitmapě nejdřív vyberte režim 1 nebo 2.
 - Cíle **1/2**: mapa BG0/BG1. Buňka na `2*(64*řádek+sloupec)` obsahuje
-  `ID_dlaždice,paleta` (0–255, 0–15). Cíl **3**: tileset; dlaždice začíná
+  `ID_dlaždice,paleta` (0–1023, 0–15), kódované podle výše uvedeného
+  formátu buňky. Cíl **3**: tileset; dlaždice začíná
   na `32*ID`, následují 4 bajty na řádek, levý pixel v horním nibblu.
 - Přesah cílové paměti nebo obdélníku je chyba; žádné zalomení či oříznutí.
   Pro kontrolu zapište na `BA+14` hodnotu **1**: PEEK vrací 0=hotovo/OK,
@@ -1082,7 +1094,28 @@ Chybné pakety se spotřebují celé, nic nezapíší a nastaví stav 2.
 porovná první a poslední pixel zpětným čtením. V obou krocích očekávejte modrou
 plochu, vlevo nahoře šachovnici a vpravo dole červený bod. V hires má
 šachovnice poloviční fyzickou šířku i výšku oproti lowres. Po druhém kroku
-se vrátí terminál. [Demo vrstev](../examples/pga2350-layers.bas) spusťte
+se vrátí terminál.
+
+[Test atlasu](../examples/tile-atlas-test.bas) spusťte po resetu s API A6.
+Vymaže VGA terminál, přepíše osm dlaždic (ID 0, 255, 256, 511, 512, 767,
+768, 1023) a viditelné části obou map. Na VGA vypíše `1024 TILE TEST START`,
+tečky při přípravě a `READBACK OK`, pokud se podaří přečíst první a poslední
+bajt každé dlaždice. Poté zpětně ověří začátek každého pásu v prvním a
+posledním řádku obou map. Podrobnosti případné chyby vypíše na výstup BASICu.
+Při `MAPS READY` zadejte číslo a Enter ve vstupu BASICu. Test zobrazí osm
+barevných pásů BG0 a po dalším zadání čísla
+stejné pásy BG1 v opačném pořadí. Třetím číslem se vrátí do terminálu.
+Výzvy při zobrazení vrstev mohou být skryté; číslo a Enter zadejte i tak.
+Po každém grafickém kroku BASIC vypíše `BG0 RENDER PEAK US` nebo
+`BG1 RENDER PEAK US`: maximální změřený čas přípravy dvojice řádků v posledním
+snímku, omezený hodnotou 255 µs. Rozpočet dvojice řádků je asi 63,5 µs.
+Test předpokládá výchozí palety po resetu. Na RP2350 používá synchronizační
+fence; na RP2040 čeká před čtením, které nemá stejnou záruku řazení, a případnou neshodu je
+nutné ověřit na sběrnici. `PASS` ověřuje jen uvedené přečtené bajty, nikoli
+celý atlas ani časovou rezervu. Při chybě fence proveďte reset. Tento test
+zatím nebyl ověřen na skutečném hardwaru.
+
+[Demo vrstev](../examples/pga2350-layers.bas) spusťte
 po resetu: pohybuje zeleným a červeným pozadím dvěma rychlostmi pod dvojicí
 spritů a pevným nápisem HUD. Maska 63 ukáže vše; 47 skryje horní sprite,
 31 skryje HUD, 1 nechá jen modrou bitmapu. Na monitoru sledujte také stabilitu
@@ -1377,8 +1410,10 @@ Na RP2040-Zero se v testu překryvu začal při 20 spritech na stejných
 pozdním příchodu dat čeká na další vodorovnou synchronizaci, místo aby
 začal kreslit uprostřed řádku. S touto opravou je na RP2040-Zero
 v terminálovém režimu stabilních 26 spritů 8×8 na stejných řádcích,
-od 27 se obraz kazí. Na PGA2350 (stejný test, sestavení A6) je stabilních
-38 spritů na stejných řádcích, od 39 se obraz kazí. Limit platí pro současné vykreslení, ne pro
+od 27 se obraz kazí. Na PGA2350 (stejný test, sestavení A6) bylo stabilních
+38 spritů na stejných řádcích, od 39 se obraz kazil. Tato měření předcházejí
+kompaktnímu uložení masek spritů a dlaždic; aktuální časování na hardware
+ověřeno nebylo. Limit platí pro současné vykreslení, ne pro
 počet ID (všech 256 ID zůstává dostupných). Desky používají odlišný
 scanout (RP2040 RGB111, RP2350 RGB333), takže rozdíl nelze přičítat pouze
 výkonu čipu. Olimex V2 a režim vrstev zatím změřeny nebyly.
