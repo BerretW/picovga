@@ -264,11 +264,11 @@ static uint8_t execute(Request *q)
     }
     default: break;
     }
-    if (q->op < ST_UNMOUNT || q->op > ST_RENAME) return ST_BAD_PACKET;
+    if (q->op < ST_UNMOUNT || q->op > ST_RMDIR) return ST_BAD_PACKET;
     if (owner != ST_FILE) return ST_WRONG_OWNER;
     switch (q->op) {
     case ST_OPEN_READ: case ST_CREATE: case ST_APPEND: case ST_STAT: case ST_DIR_OPEN:
-    case ST_REMOVE:
+    case ST_REMOVE: case ST_MKDIR: case ST_RMDIR:
         if (!path_valid(q)) return ST_BAD_PATH;
         break;
     case ST_RENAME:
@@ -317,6 +317,16 @@ static uint8_t execute(Request *q)
         if (info.fattrib & AM_DIR) return ST_IS_DIRECTORY;
         uploading = false;
         return fat_result(f_unlink((char *)p));
+    case ST_MKDIR:
+        if (file_open || dir_open) return ST_HANDLE;
+        uploading = false;
+        return fat_result(f_mkdir((char *)p));
+    case ST_RMDIR:
+        if (file_open || dir_open) return ST_HANDLE;
+        if ((e = fat_result(f_stat((char *)p, &info))) != 0) return e;
+        if (!(info.fattrib & AM_DIR)) return ST_BAD_PATH;
+        uploading = false;
+        return fat_result(f_unlink((char *)p)); /* FatFs refuses nonempty directories. */
     case ST_RENAME: {
         if (file_open || dir_open) return ST_HANDLE;
         const uint8_t *sep = memchr(p, 0, n);
