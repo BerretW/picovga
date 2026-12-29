@@ -1096,11 +1096,14 @@ plochu, vlevo nahoře šachovnici a vpravo dole červený bod. V hires má
 šachovnice poloviční fyzickou šířku i výšku oproti lowres. Po druhém kroku
 se vrátí terminál.
 
-[Test atlasu](../examples/tile-atlas-test.bas) spusťte po resetu s API A6.
-Vymaže VGA terminál, přepíše osm dlaždic (ID 0, 255, 256, 511, 512, 767,
-768, 1023) a viditelné části obou map. Na VGA vypíše `1024 TILE TEST START`,
-tečky při přípravě a `READBACK OK`, pokud se podaří přečíst první a poslední
-bajt každé dlaždice. Poté zpětně ověří začátek každého pásu v prvním a
+[Test atlasu](../examples/tile-atlas-test.bas) spusťte v P65 BASICu po resetu
+na firmware `A7-1024Tiles` (API ID zůstává `$A6`). Starší A6 s 256 dlaždicemi
+rozpozná podle neplatného SEEK na `$7FFF`; zároveň ověří, že adresa `$8000`
+je správně odmítnuta. Vymaže VGA terminál, přepíše osm dlaždic (ID 0, 255,
+256, 511, 512, 767, 768, 1023) a viditelné části obou map. Na VGA vypíše
+`1024 TILE TEST START`, tečky při přípravě a `READBACK OK`, pokud se podaří
+přečíst první a poslední bajt každé dlaždice až po zápisu všech osmi vzorů
+(tím zachytí i přepsání dříve zapsaných dlaždic kvůli aliasování adres). Poté zpětně ověří začátek každého pásu v prvním a
 posledním řádku obou map. Podrobnosti případné chyby vypíše na výstup BASICu.
 Při `MAPS READY` zadejte číslo a Enter ve vstupu BASICu. Test zobrazí osm
 barevných pásů BG0 a po dalším zadání čísla
@@ -1110,10 +1113,13 @@ Po každém grafickém kroku BASIC vypíše `BG0 RENDER PEAK US` nebo
 `BG1 RENDER PEAK US`: maximální změřený čas přípravy dvojice řádků v posledním
 snímku, omezený hodnotou 255 µs. Rozpočet dvojice řádků je asi 63,5 µs.
 Test předpokládá výchozí palety po resetu. Na RP2350 používá synchronizační
-fence; na RP2040 čeká před čtením, které nemá stejnou záruku řazení, a případnou neshodu je
-nutné ověřit na sběrnici. `PASS` ověřuje jen uvedené přečtené bajty, nikoli
-celý atlas ani časovou rezervu. Při chybě fence proveďte reset. Tento test
-zatím nebyl ověřen na skutečném hardwaru.
+fence (`BA+15`) a přímý registr odpovědi (`BA+14`); na RP2040 používá
+okno registrů a čeká před čtením, které nemá stejnou záruku řazení.
+`PASS` v BASICu ověřuje uvedené přečtené bajty, nikoli celý atlas ani časovou
+rezervu. Nativní regresní test `test_full_atlas` navíc zapíše a přečte všech
+32768 bajtů po zápisu celého atlasu a ověří pixely obou map včetně posunů,
+palet a průhlednosti. Při chybě fence proveďte reset. Skutečné časování VGA
+a fyzické sběrnice je nadále nutné ověřit na hardwaru.
 
 [Demo vrstev](../examples/pga2350-layers.bas) spusťte
 po resetu: pohybuje zeleným a červeným pozadím dvěma rychlostmi pod dvojicí

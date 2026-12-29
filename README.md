@@ -109,7 +109,9 @@ desky je nutné upravit.
 Výchozí báze registrů je `BA=49392` ($C0F0); PGA2350 a Olimex V2 používají
 $C0F0–$C0FF, RP2040-Zero jen $C0F0–$C0F7.
 Verzi lze na deskách se 16 registry ověřit pomocí `PRINT PEEK(BA+15)`:
-A5 vrací 165, A6 vrací 166. Na RP2040-Zero použijte
+A5 vrací 165, A6 i sestavení `A7-1024Tiles` vrací 166. Rozšíření atlasu zachovává
+API kompatibilitu; kapacitu lze ověřit [BASIC testem](examples/tile-atlas-test.bas)
+(SEEK na bajt 32767 cíle 3 musí uspět). Na RP2040-Zero použijte
 [okno registrů](docs/PicoVGA-dokumentace.md#okno-registrů-815).
 Adresa závisí na externím dekodéru.
 

@@ -31,8 +31,14 @@ static inline uint16_t lo_get(unsigned i) { return bitmap.lo[i] & 511u; }
 static inline void lo_set(unsigned i, uint16_t color) { bitmap.lo[i] = color; }
 #endif
 static volatile uint16_t maps[2][64 * 64];
-// Each tile is stored as exactly 32 raw bytes, four bytes per 8-pixel row.
-static volatile uint8_t tiles[PICOVGA_TILE_COUNT * 32];
+// Four packed bytes per row; the RP2040/RP2350 are little-endian. Keep
+// byte-granular CPU uploads/readback, but fetch a whole row in one aligned
+// load on the scanline path (no expansion buffer or extra SRAM).
+static volatile union {
+    uint8_t bytes[PICOVGA_TILE_COUNT * 32u];
+    uint32_t rows[PICOVGA_TILE_COUNT * 8u];
+} tiles;
+_Static_assert(sizeof(tiles) == PICOVGA_TILE_COUNT * 32u, "Tile atlas size");
 static LayerView staged, published;
 static uint32_t cursor;
 static uint8_t target, status, result;
@@ -114,7 +120,7 @@ static bool write_block(const uint8_t *p, unsigned n)
         return false;
     if (target == 3) {
         for (unsigned i = 0; i < n; i++)
-            tiles[cursor + i] = p[i];
+            tiles.bytes[cursor + i] = p[i];
 #ifndef PICOVGA_RP2040
     } else if (target == 0 && staged.mode == LAYER_RGB332) {
         for (unsigned i = 0; i < n; i++)
@@ -181,7 +187,7 @@ static bool execute(unsigned op, const uint8_t *p, unsigned n)
         if (n || cursor >= capacity(target))
             return false;
         if (target == 3) {
-            result = tiles[cursor];
+            result = tiles.bytes[cursor];
         }
 #ifndef PICOVGA_RP2040
         else if (!target && staged.mode == LAYER_RGB332)
@@ -295,20 +301,22 @@ static inline void draw_four(uint32_t pixels, uint32_t base, uint8_t *idx, uint8
     memcpy(cov, &coverage, 4);
 }
 
+// Expand the low two packed bytes into four independent pixel bytes.
+static inline uint32_t unpack_tile_half(uint32_t raw)
+{
+    uint32_t pairs = (raw & 255u) | ((raw & 0xff00u) << 8);
+    return ((pairs >> 4) & 0x000f000fu) | ((pairs & 0x000f000fu) << 8);
+}
+
 void layers_draw_bg(unsigned bg, unsigned y, const LayerView *v, uint8_t *idx, uint8_t *cov)
 {
     unsigned sy = (y + v->y[bg]) & 511, sx = v->x[bg], x = 0;
     while (x < 320) {
         unsigned cell = maps[bg][(sy >> 3) * 64 + ((sx >> 3) & 63)];
         unsigned tile = (cell & 255u) | ((cell >> 4) & 0x300u);
-        const volatile uint8_t *raw = tiles + tile * 32 + (sy & 7) * 4;
-        uint32_t a = raw[0], b = raw[1], c = raw[2], d = raw[3];
-        uint32_t row[2];
-        row[0] = (a >> 4) | ((a & 15u) << 8) |
-                 ((b >> 4) << 16) | ((b & 15u) << 24);
-        row[1] = (c >> 4) | ((c & 15u) << 8) |
-                 ((d >> 4) << 16) | ((d & 15u) << 24);
-        uint8_t base = (uint8_t)((cell >> 8) << 4);
+        uint32_t raw = tiles.rows[tile * 8u + (sy & 7u)];
+        uint32_t row[2] = {unpack_tile_half(raw), unpack_tile_half(raw >> 16)};
+        uint8_t base = (uint8_t)((cell & 0x0f00u) >> 4);
         if (!(sx & 7) && x <= 312) {
             uint32_t repeated = base * 0x01010101u;
             draw_four(row[0], repeated, idx+x, cov+x);

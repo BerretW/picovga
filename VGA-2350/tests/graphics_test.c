@@ -788,6 +788,75 @@ static void test_layers(void)
     gfx(0,setup,3); gfx(2,NULL,0); assert(layers_frame().mode==1);
 }
 
+// A distinct signature at offsets 0 and 1 proves that no two tile IDs alias.
+static uint8_t atlas_byte(unsigned id, unsigned offset)
+{
+    if (offset == 0) return (uint8_t)id;
+    if (offset == 1) return (uint8_t)(0xa0u | (id >> 8));
+    return (uint8_t)(id * 37u + (id >> 8) * 19u + offset * 23u);
+}
+
+static unsigned atlas_map_id(unsigned bg, unsigned x, unsigned y)
+{
+    unsigned id = (y * 64u + x) % PICOVGA_TILE_COUNT;
+    return bg ? PICOVGA_TILE_COUNT - 1u - id : id;
+}
+
+static void test_full_atlas(void)
+{
+    uint8_t tile[32], row[128], line[320], coverage[320];
+    layers_init();
+    // Write ALL tiles before reading ANY of them to catch address aliasing.
+    for (unsigned id = 0; id < PICOVGA_TILE_COUNT; ++id) {
+        for (unsigned b = 0; b < sizeof(tile); ++b) tile[b] = atlas_byte(id, b);
+        seek(3, id * sizeof(tile)); gfx(4, tile, sizeof(tile));
+        assert(layers_response(1) == GFX_OK);
+    }
+    seek(3, 0);
+    for (unsigned id = 0; id < PICOVGA_TILE_COUNT; ++id) {
+        for (unsigned b = 0; b < sizeof(tile); ++b) {
+            gfx(5, NULL, 0);
+            assert(layers_response(1) == GFX_OK);
+            assert(layers_response(2) == atlas_byte(id, b));
+        }
+    }
+    gfx(5, NULL, 0); assert(layers_response(1) == GFX_INVALID);
+    for (unsigned bg = 0; bg < 2; ++bg) {
+        for (unsigned y = 0; y < 64; ++y) {
+            for (unsigned x = 0; x < 64; ++x) {
+                unsigned id = atlas_map_id(bg, x, y);
+                row[2*x] = (uint8_t)id;
+                row[2*x+1] = (uint8_t)(((id >> 8) << 4) | ((x + y) & 15u));
+            }
+            seek(bg + 1, y * sizeof(row)); gfx(4, row, sizeof(row));
+            assert(layers_response(1) == GFX_OK);
+        }
+    }
+    // Both maps, every tile ID and palette, transparency, wraparound and the
+    // unaligned path must all agree with a per-pixel reference calculation.
+    const unsigned offsets[] = {0, 1, 7, 192, 511};
+    for (unsigned bg = 0; bg < 2; ++bg) {
+        for (unsigned k = 0; k < sizeof(offsets)/sizeof(offsets[0]); ++k) {
+            LayerView view = {0};
+            view.x[bg] = offsets[k]; view.y[bg] = offsets[k];
+            for (unsigned y = 0; y < 512; ++y) {
+                unsigned sy = (y + view.y[bg]) & 511u;
+                memset(line, 0x73, sizeof(line)); memset(coverage, 0, sizeof(coverage));
+                layers_draw_bg(bg, y, &view, line, coverage);
+                for (unsigned x = 0; x < sizeof(line); ++x) {
+                    unsigned sx = (x + view.x[bg]) & 511u;
+                    unsigned id = atlas_map_id(bg, sx / 8, sy / 8);
+                    unsigned raw = atlas_byte(id, (sy & 7u)*4 + (sx & 7u)/2);
+                    unsigned ink = (sx & 1u) ? raw & 15u : raw >> 4;
+                    unsigned palette = (sx / 8 + sy / 8) & 15u;
+                    assert(coverage[x] == !!ink);
+                    assert(line[x] == (ink ? palette * 16u + ink : 0x73u));
+                }
+            }
+        }
+    }
+}
+
 static void test_tile_atlas_scene(void)
 {
     const unsigned ids[] = {0, 255, 256, 511, 512, 767, 768, 1023};
@@ -890,6 +959,7 @@ int main(void)
     test_device_dispatch();
     test_layers();
     test_tile_atlas_scene();
+    test_full_atlas();
     test_band_membership();
     puts("Graphics tests passed");
     return 0;
