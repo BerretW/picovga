@@ -138,15 +138,14 @@ static uint8_t close_file(void)
     return e;
 }
 
-static bool path_valid(Request *q)
+static bool path_bytes_valid(const uint8_t *p, unsigned n, bool root)
 {
-    if (!q->n || q->n > PATH_MAX_BYTES || q->p[0] != '/') return false;
-    q->p[q->n] = 0;
-    if (q->n == 1) return q->op == ST_DIR_OPEN;
+    if (!n || n > PATH_MAX_BYTES || p[0] != '/') return false;
+    if (n == 1) return root;
     unsigned base = 0, ext = 0;
     bool dotted = false;
-    for (unsigned i = 1; i < q->n; ++i) {
-        uint8_t c = q->p[i];
+    for (unsigned i = 1; i < n; ++i) {
+        uint8_t c = p[i];
         if (c == '/') {
             if (!base || (dotted && !ext)) return false;
             base = ext = 0;
@@ -161,6 +160,13 @@ static bool path_valid(Request *q)
         }
     }
     return base && (!dotted || ext);
+}
+
+static bool path_valid(Request *q)
+{
+    if (!path_bytes_valid(q->p, q->n, q->op == ST_DIR_OPEN)) return false;
+    q->p[q->n] = 0;
+    return true;
 }
 
 static bool covered(unsigned n)
@@ -258,13 +264,15 @@ static uint8_t execute(Request *q)
     }
     default: break;
     }
-    if (q->op < ST_UNMOUNT || q->op > ST_REMOVE) return ST_BAD_PACKET;
+    if (q->op < ST_UNMOUNT || q->op > ST_RENAME) return ST_BAD_PACKET;
     if (owner != ST_FILE) return ST_WRONG_OWNER;
     switch (q->op) {
     case ST_OPEN_READ: case ST_CREATE: case ST_APPEND: case ST_STAT: case ST_DIR_OPEN:
     case ST_REMOVE:
         if (!path_valid(q)) return ST_BAD_PATH;
         break;
+    case ST_RENAME:
+        break; /* Two validated paths separated by one NUL. */
     case ST_READ: case ST_WRITE:
         if (n != 2) return ST_BAD_PACKET;
         if (!le16(p) || le16(p) > SECTOR) return ST_RANGE;
@@ -309,6 +317,23 @@ static uint8_t execute(Request *q)
         if (info.fattrib & AM_DIR) return ST_IS_DIRECTORY;
         uploading = false;
         return fat_result(f_unlink((char *)p));
+    case ST_RENAME: {
+        if (file_open || dir_open) return ST_HANDLE;
+        const uint8_t *sep = memchr(p, 0, n);
+        if (!sep) return ST_BAD_PATH;
+        unsigned old_len = (unsigned)(sep - p), new_len = n - old_len - 1;
+        if (!path_bytes_valid(p, old_len, false) ||
+            !path_bytes_valid(sep + 1, new_len, false)) return ST_BAD_PATH;
+        q->p[n] = 0;
+        if ((e = fat_result(f_stat((char *)p, &info))) != 0) return e;
+        if (info.fattrib & AM_DIR) return ST_IS_DIRECTORY;
+        if (info.fattrib & AM_RDO) return fat_result(FR_DENIED);
+        FRESULT dst = f_stat((char *)sep + 1, &info);
+        if (dst == FR_OK) return fat_result(FR_EXIST);
+        if (dst != FR_NO_FILE) return fat_result(dst);
+        uploading = false;
+        return fat_result(f_rename((char *)p, (char *)sep + 1));
+    }
     case ST_DIR_OPEN:
         if (dir_open) return ST_HANDLE;
         e = fat_result(f_opendir(&dir, (char *)p));
