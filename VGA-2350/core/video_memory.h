@@ -17,6 +17,14 @@ typedef struct {
 
 /** Clear character and color memory. Core 0 owns writes. */
 void video_memory_clear(uint8_t attribute);
+/* Native 80-column mode is RP2350 only. Switching clears the destination. */
+uint8_t video_memory_columns(void);
+uint16_t video_memory_size(void);
+void video_memory_select_columns(uint8_t columns, uint8_t attribute);
+#ifndef PICOVGA_RP2040
+uint8_t *video_memory_text80_character_row(uint8_t row);
+uint8_t *video_memory_text80_attribute_row(uint8_t row);
+#endif
 void video_memory_scroll(uint8_t attribute);
 uint8_t video_memory_get_character(uint16_t address);
 void video_memory_set_character(uint16_t address, uint8_t character);

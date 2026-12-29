@@ -13,6 +13,17 @@ SECTIONS
         *sd_spi.c.o(.text* .rodata*)
         . = ALIGN(4);
     } > TEXT_STORE
+    /* Decode/configure commands on core 0 from flash; leave scanout
+       accessors, layer compositing, register/cache and audio IRQ code in RAM. */
+    .graphics_commands_xip : {
+        *sprites.c.obj(.text.graphics_receive_byte* .text.sprite_* .text.sprites_overlap* .text.sprite_scale* .text.sprite_extent* .text.mark_bands* .text.dispatch_device* .text.sprites_reset* .rodata*)
+        *sprites.c.o(.text.graphics_receive_byte* .text.sprite_* .text.sprites_overlap* .text.sprite_scale* .text.sprite_extent* .text.mark_bands* .text.dispatch_device* .text.sprites_reset* .rodata*)
+        *layers.c.obj(.text.layers_receive* .text.execute* .text.write_block* .text.layers_step* .text.layers_reset* .text.layers_init* .rodata.execute* .rodata.layers_receive*)
+        *layers.c.o(.text.layers_receive* .text.execute* .text.write_block* .text.layers_step* .text.layers_reset* .text.layers_init* .rodata.execute* .rodata.layers_receive*)
+        *synth.c.obj(.text.synth_command* .rodata.synth_command*)
+        *synth.c.o(.text.synth_command* .rodata.synth_command*)
+        . = ALIGN(4);
+    } > TEXT_STORE
     .rodata : {
         *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.flashdata*)))
         . = ALIGN(4);

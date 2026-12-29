@@ -5,45 +5,109 @@
 static VideoMemory video_memory;
 static GlyphMemory glyph_memory;
 
+#ifndef PICOVGA_RP2040
+static uint8_t text80_chars[TEXT80_SIZE];
+static uint8_t text80_attrs[TEXT80_SIZE];
+static volatile uint8_t text_columns = TEXT_COLUMNS;
+#endif
+
+uint8_t video_memory_columns(void)
+{
+#ifdef PICOVGA_RP2040
+    return TEXT_COLUMNS;
+#else
+    return text_columns;
+#endif
+}
+
+uint16_t video_memory_size(void)
+{
+    return (uint16_t)video_memory_columns() * TEXT_ROWS;
+}
+
+static uint8_t *active_chars(void)
+{
+#ifndef PICOVGA_RP2040
+    if (text_columns == TEXT80_COLUMNS) return text80_chars;
+#endif
+    return video_memory.character;
+}
+
+static uint8_t *active_attrs(void)
+{
+#ifndef PICOVGA_RP2040
+    if (text_columns == TEXT80_COLUMNS) return text80_attrs;
+#endif
+    return video_memory.attribute;
+}
+
+void video_memory_select_columns(uint8_t columns, uint8_t attribute)
+{
+#ifdef PICOVGA_RP2040
+    (void)columns; (void)attribute;
+#else
+    if (columns != TEXT_COLUMNS && columns != TEXT80_COLUMNS) return;
+    if (columns == text_columns) return;
+    /* Both layouts have separate backing memory. Core 1 can finish the
+       current frame in the old layout without reinterpreting row strides. */
+    if (columns == TEXT80_COLUMNS) {
+        memset(text80_chars, ' ', sizeof text80_chars);
+        memset(text80_attrs, attribute, sizeof text80_attrs);
+    } else {
+        memset(video_memory.character, ' ', VRAM_SIZE);
+        memset(video_memory.attribute, attribute, CRAM_SIZE);
+    }
+    text_columns = columns;
+#endif
+}
+
 void video_memory_clear(uint8_t attribute)
 {
-    memset(video_memory.character, ' ', VRAM_SIZE);
-    memset(video_memory.attribute, attribute, CRAM_SIZE);
+    memset(active_chars(), ' ', video_memory_size());
+    memset(active_attrs(), attribute, video_memory_size());
 }
 
 void video_memory_scroll(uint8_t attribute)
 {
-    memmove(&video_memory.character[0], &video_memory.character[TEXT_COLUMNS],
-            VRAM_SIZE - TEXT_COLUMNS);
-    memset(&video_memory.character[VRAM_SIZE - TEXT_COLUMNS], ' ', TEXT_COLUMNS);
-    memmove(&video_memory.attribute[0], &video_memory.attribute[TEXT_COLUMNS],
-            CRAM_SIZE - TEXT_COLUMNS);
-    memset(&video_memory.attribute[CRAM_SIZE - TEXT_COLUMNS], attribute, TEXT_COLUMNS);
+    uint16_t size = video_memory_size();
+    uint8_t columns = video_memory_columns();
+    uint8_t *chars = active_chars(), *attrs = active_attrs();
+    memmove(chars, chars + columns, size - columns);
+    memset(chars + size - columns, ' ', columns);
+    memmove(attrs, attrs + columns, size - columns);
+    memset(attrs + size - columns, attribute, columns);
 }
 
 uint8_t video_memory_get_character(uint16_t address)
 {
-    return address < VRAM_SIZE ? video_memory.character[address] : 0u;
+    return address < video_memory_size() ? active_chars()[address] : 0u;
 }
 
 void video_memory_set_character(uint16_t address, uint8_t character)
 {
-    if (address < VRAM_SIZE) {
-        video_memory.character[address] = character;
-    }
+    if (address < video_memory_size()) active_chars()[address] = character;
 }
 
 uint8_t video_memory_get_attribute(uint16_t address)
 {
-    return address < VRAM_SIZE ? video_memory.attribute[address] : 0u;
+    return address < video_memory_size() ? active_attrs()[address] : 0u;
 }
 
 void video_memory_set_attribute(uint16_t address, uint8_t attribute)
 {
-    if (address < VRAM_SIZE) {
-        video_memory.attribute[address] = attribute;
-    }
+    if (address < video_memory_size()) active_attrs()[address] = attribute;
 }
+
+#ifndef PICOVGA_RP2040
+uint8_t *video_memory_text80_character_row(uint8_t row)
+{
+    return text80_chars + (uint16_t)row * TEXT80_COLUMNS;
+}
+uint8_t *video_memory_text80_attribute_row(uint8_t row)
+{
+    return text80_attrs + (uint16_t)row * TEXT80_COLUMNS;
+}
+#endif
 
 uint8_t *video_memory_character_row(uint8_t row)
 {

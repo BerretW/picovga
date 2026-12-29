@@ -749,8 +749,50 @@ static void test_layers(void)
     gfx(0,setup,3); gfx(2,NULL,0); assert(layers_frame().mode==1);
 }
 
+#ifndef PICOVGA_RP2040
+static void test_text80(void)
+{
+    uint16_t colors[PALETTE_COLORS];
+    RenderLine80 line;
+    uint32_t packed[TEXT80_LINE_WORDS];
+    const uint8_t glyph[8] = {0x81,0,0,0,0,0,0,0};
+    layers_reset();
+    text_palette_reset();
+    video_memory_select_columns(TEXT80_COLUMNS, 0x07);
+    assert(video_memory_columns() == 80 && video_memory_size() == 2000);
+    assert(video_memory_get_character(1999) == ' ');
+    video_memory_define_glyph('Z', glyph);
+    video_memory_set_character(79, 'Z');
+    video_memory_set_attribute(79, 0x21);
+    video_memory_set_character(1999, 'Z');
+    video_memory_set_attribute(1999, 0x43);
+    renderer_begin_frame(colors);
+    assert(renderer_text80());
+    renderer_render_text80(VGA_ACTIVE_TOP_BORDER, line);
+    const uint8_t *pixels = (const uint8_t *)line;
+    assert(pixels[632] == 1 && pixels[633] == 2 && pixels[638] == 2 && pixels[639] == 1);
+    vga_pack_indices80(pixels, colors, packed);
+    assert(sample(packed,632) == colors[1] && sample(packed,639) == colors[1]);
+    assert((packed[TEXT80_LINE_WORDS-1] >> 9) == 0);
+    renderer_render_text80(VGA_ACTIVE_TOP_BORDER + 24*16, line);
+    assert(pixels[639] == 3 && pixels[638] == 4);
+    video_memory_scroll(7);
+    assert(video_memory_get_character(1919) == 'Z');
+    assert(video_memory_get_character(1999) == ' ');
+    video_memory_select_columns(TEXT_COLUMNS, 7);
+    assert(renderer_text80()); /* geometry is latched at frame start */
+    renderer_begin_frame(colors);
+    assert(!renderer_text80() && video_memory_size() == 1000);
+    assert(video_memory_get_character(1999) == 0);
+    video_memory_restore_glyph('Z');
+}
+#endif
+
 int main(void)
 {
+#ifndef PICOVGA_RP2040
+    test_text80();
+#endif
     video_memory_clear(0);
     test_color_clipping_and_transparency();
     test_mono_clipping_and_priority();

@@ -51,4 +51,13 @@ void vga_pack_indices(const uint8_t *indices, const uint16_t *colors, uint32_t *
     }
     *destination = colors[indices[0]] | ((uint32_t)colors[indices[1]] << 9);
 }
+void vga_pack_indices80(const uint8_t *indices, const uint16_t *colors, uint32_t *destination)
+{
+    _Static_assert(VGA_WIDTH % 3 == 1, "Expected one pixel in the final DMA word");
+    for (unsigned i = 0; i < VGA_WIDTH / 3; ++i, indices += 3) {
+        *destination++ = colors[indices[0]] | ((uint32_t)colors[indices[1]] << 9) |
+                         ((uint32_t)colors[indices[2]] << 18);
+    }
+    *destination = colors[indices[0]];
+}
 #endif

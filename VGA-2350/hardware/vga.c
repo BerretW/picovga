@@ -47,6 +47,7 @@ static uint32_t *prepare_line(uint16_t line, uint8_t index)
 }
 #else
 static RenderLine rendered_line;
+static RenderLine80 rendered_text80;
 static uint16_t frame_colors[PALETTE_COLORS];
 static uint8_t coverage[LOGICAL_WIDTH];
 static uint32_t line_buffers[LINE_BUFFER_COUNT][2*(1+(VGA_WIDTH+2)/3)];
@@ -56,13 +57,17 @@ static uint32_t *prepare_line(uint16_t line, uint8_t index)
 {
     if (line == 0) renderer_begin_frame(frame_colors);
     LayerView view=renderer_view();
-    bool hi=view.mode==LAYER_RGB332;
+    bool text80 = renderer_text80();
+    bool hi = view.mode==LAYER_RGB332 || text80;
     unsigned stride=1+(hi ? (VGA_WIDTH+2)/3 : VGA_LINE_WORDS);
     uint32_t *a=line_buffers[index], *b=a+stride;
     a[0]=hi ? (2048u+639u) : 319u;
     prepared_words=stride*(line==VGA_TOTAL_LINES-1 ? 1 : 2);
     if (line >= VGA_HEIGHT) {
         memset(a+1,0,(stride-1)*sizeof(*a));
+    } else if (text80) {
+        renderer_render_text80(line, rendered_text80);
+        vga_pack_indices80((const uint8_t *)rendered_text80, frame_colors, a+1);
     } else if (view.mode) {
         renderer_layers(line,rendered_line,coverage);
         uint16_t backdrop=frame_colors[renderer_backdrop()];

@@ -45,6 +45,7 @@ static inline unsigned int vga_dac_rgb333(unsigned int color)
 }
 
 void vga_pack_indices(const uint8_t *indices, const uint16_t *colors, uint32_t *destination);
+void vga_pack_indices80(const uint8_t *indices, const uint16_t *colors, uint32_t *destination);
 enum { VGA_RAMP_ROWS = 4, VGA_PALETTE_ROWS = VGA_RAMP_ROWS + 16 };
 void vga_palette_row(unsigned int row, uint32_t *destination);
 #endif
