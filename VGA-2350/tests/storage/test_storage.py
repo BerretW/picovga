@@ -489,6 +489,33 @@ class Storage(unittest.TestCase):
                 self.assertEqual(self.run_op(37, u16(20)), b"original")
                 self.run_op(33)
 
+    def test_directories(self):
+        for bits in (16, 32):
+            with self.subTest(bits=bits):
+                self.card = Card(bits)
+                self.run_op(48, b"/NEWDIRECTORY", error=2)
+                self.run_op(32)
+                self.run_op(48, b"/", error=5)
+                self.run_op(49, b"/", error=5)
+                self.run_op(48, b"/NEWDIRECTORY")
+                self.assertTrue(self.run_op(42, b"/NEWDIRECTORY")[0] & 16)
+                self.run_op(48, b"/NEWDIRECTORY", error=8)
+                self.assertEqual(self.meta[5], 8)
+                self.run_op(48, b"/NEWDIRECTORY/CHILD")
+                self.run_op(35, b"/NEWDIRECTORY/CHILD/FILE.TXT")
+                self.run_op(49, b"/NEWDIRECTORY/CHILD", error=6)
+                self.run_op(41)
+                self.run_op(49, b"/NEWDIRECTORY/CHILD", error=8)
+                self.assertEqual(self.meta[5], 7)
+                self.run_op(49, b"/NEWDIRECTORY/CHILD/FILE.TXT", error=5)
+                self.run_op(46, b"/NEWDIRECTORY/CHILD/FILE.TXT")
+                self.run_op(49, b"/NEWDIRECTORY/CHILD")
+                self.run_op(49, b"/NEWDIRECTORY")
+                self.run_op(33)
+                self.run_op(32)
+                self.run_op(42, b"/NEWDIRECTORY", error=8)
+                self.run_op(33)
+
     def test_remove_read_only_file(self):
         for bits in (16, 32):
             with self.subTest(bits=bits):
