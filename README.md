@@ -17,6 +17,7 @@ generovat obraz ani zvuk v reálném čase.
 - [BASIC příklady](examples/)
 - [Hardwarové profily a zapojení](docs/HARDWARE_PROFILES.md)
 - [Výrobní podklady PCB](PCB/)
+- [Interaktivní kusovníky a osazovací plány (iBOM)](IBOM.md)
 - [Automatická sestavení a testy](https://github.com/BerretW/picovga/actions)
 
 ## Podporovaný hardware

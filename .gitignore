@@ -12,3 +12,8 @@ compile_commands.json
 .vscode/c_cpp_properties.json
 .DS_Store
 Thumbs.db
+
+# Interactive BOM outputs and isolated Python environment
+/output/ibom/
+/.venv-ibom/
+/tools/__pycache__/
